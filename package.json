@@ -1,0 +1,15 @@
+{
+  "name": "circular-slide-rule",
+  "version": "1.0.0",
+  "description": "Configurable circular slide rule PWA",
+  "scripts": {
+    "build": "bash build.sh",
+    "dev": "bash build.sh && npx http-server dist -p 3000 -c-1",
+    "watch": "bash build.sh --watch"
+  },
+  "devDependencies": {
+    "coffeescript": "^2.7.0",
+    "pug": "^3.0.2",
+    "pug-cli": "^1.0.0-alpha6"
+  }
+}

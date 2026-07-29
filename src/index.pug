@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+html(lang="en")
+  head
+    meta(charset="UTF-8")
+    meta(name="viewport", content="width=device-width, initial-scale=1.0, user-scalable=no")
+    meta(http-equiv="Cache-Control", content="no-cache, no-store, must-revalidate")
+    link(rel="manifest" href="manifest.json")
+    link(rel="stylesheet" href="styles.css")
+    title Circular Slide Rule
+  body
+    #app
+      canvas#ruler(aria-label="Circular slide rule")
+      #readout
+        .readout-title Cursor Readout
+        #readout-values
+      #controls
+        button#toggle-panel(type="button") ⚙ Scales
+        button#reset(type="button") ↺ Reset
+      #panel.hidden
+        .panel-header
+          h2 Scale Configuration
+          button#close-panel(type="button") ✕
+        .panel-section
+          h3 Rings
+          button#add-ring(type="button") + Add ring
+          #circle-list
+        .panel-section
+          h3 Display
+          .display-controls
+            label(for="min-tick-angle") Min tick angle (°)
+            input#min-tick-angle(type="range" min="0.5" max="5" step="0.1" value="1.5")
+            span#min-tick-angle-val 1.5
+        .panel-section
+          h3 Custom Scales
+          #scale-editor
+            .scale-form
+              input#scale-label(type="text" placeholder="Label (e.g. LL1)")
+              input#scale-formula(type="text" placeholder="Formula (e.g. Math.log10(-Math.log(x)))")
+              .scale-form-row
+                input#scale-min(type="number" placeholder="Min" step="any")
+                input#scale-max(type="number" placeholder="Max" step="any")
+                input#scale-decades(type="number" placeholder="Decades (auto)" step="any")
+              input#scale-color(type="color" value="#00e5ff")
+              button#add-scale(type="button") + Add Scale
+          #scale-list
+        .panel-section
+          h3 Import / Export
+          .io-buttons
+            button#export-scales(type="button") Export JSON
+            button#import-scales(type="button") Import JSON
+          textarea#io-textarea(placeholder="Paste scale JSON here..." rows="4")
+    script(src="scales.js?v=30")
+    script(src="ruler.js?v=30")
+    script(src="app.js?v=30")

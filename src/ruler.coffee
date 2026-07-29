@@ -1,0 +1,336 @@
+# ruler.coffee — Canvas rendering + pointer interaction for circular slide rule
+
+class @CircularRuler
+  constructor: (canvas, config) ->
+    @canvas = canvas
+    @ctx = canvas.getContext('2d')
+    @config = config          # array of circle objects
+    @cursorAngle = 0          # degrees, 0 = top (12 o'clock)
+    @dpr = window.devicePixelRatio or 1
+    @width = 0
+    @height = 0
+    @cx = 0
+    @cy = 0
+    @outerRadius = 0
+    @ringWidth = 0
+    @dragging = null           # {type: 'circle'|'cursor', index, startAngle, startRotation}
+    @onCursorMove = null       # callback(angle)
+    @onCircleRotate = null     # callback(index, angle)
+    @_bindEvents()
+    @resize()
+
+  resize: ->
+    @width = window.innerWidth
+    @height = window.innerHeight
+    @canvas.style.width = @width + 'px'
+    @canvas.style.height = @height + 'px'
+    @canvas.width = @width * @dpr
+    @canvas.height = @height * @dpr
+    @ctx.setTransform(@dpr, 0, 0, @dpr, 0, 0)
+    @cx = @width / 2
+    @cy = @height / 2
+    @outerRadius = Math.min(@width, @height) / 2 - 8
+    nCircles = @config.length
+    @ringWidth = @outerRadius / (nCircles * 1.5 + 1)
+    @render()
+
+  # Get radius range for a circle index
+  circleRadii: (index) ->
+    outerR = @outerRadius - index * @ringWidth
+    innerR = outerR - @ringWidth
+    {outer: outerR, inner: innerR}
+
+  render: ->
+    ctx = @ctx
+    ctx.clearRect(0, 0, @width, @height)
+
+    # Draw background circle
+    ctx.beginPath()
+    ctx.arc(@cx, @cy, @outerRadius + 4, 0, 2 * Math.PI)
+    ctx.fillStyle = '#fff'
+    ctx.fill()
+    ctx.strokeStyle = '#999'
+    ctx.lineWidth = 1
+    ctx.stroke()
+
+    for circle, i in @config
+      @_drawCircle(i, circle)
+
+    @_drawCursor()
+
+  _drawCircle: (index, circle) ->
+    ctx = @ctx
+    {outer: outerR, inner: innerR} = @circleRadii(index)
+    rotation = circle.rotation or 0  # degrees
+
+    # Draw ring background (subtle shading for rotatable circles)
+    if circle.rotatable
+      ctx.beginPath()
+      ctx.arc(@cx, @cy, outerR, 0, 2 * Math.PI)
+      ctx.arc(@cx, @cy, innerR, 0, 2 * Math.PI, true)
+      ctx.fillStyle = 'rgba(0,0,0,0.02)'
+      ctx.fill()
+
+    # Draw ring borders
+    ctx.beginPath()
+    ctx.arc(@cx, @cy, outerR, 0, 2 * Math.PI)
+    ctx.strokeStyle = '#bbb'
+    ctx.lineWidth = 1
+    ctx.stroke()
+    ctx.beginPath()
+    ctx.arc(@cx, @cy, innerR, 0, 2 * Math.PI)
+    ctx.stroke()
+
+    # Draw scales on this ring
+    for side in ['outer', 'inner']
+      scale = circle[side]
+      continue unless scale? and scale.visible isnt false
+      @_drawScale(scale, outerR, innerR, rotation, side)
+
+  _drawScale: (scale, outerR, innerR, rotation, side) ->
+    return if scale.error
+    ctx = @ctx
+    ticks = scale.generateTicks(@minTickAngle or 1.5)
+    isOuter = (side is 'outer')
+    tickRadius = if isOuter then outerR else innerR
+    # Inner-edge scales (on the inner boundary of a ring) point outward.
+    # Outer-edge scales (on the outer boundary of a ring) point inward.
+    # Thus adjacent rings face each other across a shared circle.
+    tickDir = if isOuter then -1 else +1
+    ringWidth = outerR - innerR
+    maxTickLen = Math.max(6, Math.min(20, ringWidth - 8))
+
+    # Labels must never collide: skip one that is too close to the previously
+    # drawn label. The threshold is the angular width of a ~2-digit label.
+    labelFontSize = 22
+    approxLabelR = tickRadius + tickDir * (maxTickLen + labelFontSize / 2 + 4)
+    minLabelAngle = (labelFontSize * 2 / approxLabelR) * 180 / Math.PI
+    lastLabelAngle = null
+    # The scale letter is drawn at the numeral radius, a few degrees past the
+    # index tick; reserve that angular slot so no numeral overlaps it
+    scaleLabelOffset = 5
+    letterMinAngle = ((17 * 0.75 * scale.label.length + labelFontSize * 2) / 2 / approxLabelR) * 180 / Math.PI
+
+    for tick in ticks
+      angle = scale.valueToAngle(tick.value)
+      continue unless angle?
+
+      totalAngle = (angle + rotation - 90) * Math.PI / 180
+      level = tick.level or 1
+      # Highlight half-integer marks (e.g. 1.5, 2.5, ...) in red for readability
+      isHalf = Math.abs((tick.value % 1) - 0.5) < 0.01
+
+      # Tick dimensions by level, scaled to fill the inter-ring gap
+      if level is 1
+        tickLen = maxTickLen
+        lineWidth = 2.5
+        fontSize = labelFontSize
+        showLabel = true
+      else if level is 2
+        tickLen = if isHalf then maxTickLen * 0.88 else maxTickLen * 0.65
+        lineWidth = if isHalf then 2.0 else 1.2
+        fontSize = 0
+        showLabel = false
+      else
+        tickLen = maxTickLen * 0.4
+        lineWidth = 0.8
+        fontSize = 0
+        showLabel = false
+
+      if showLabel
+        if lastLabelAngle?
+          diff = Math.abs(angle - lastLabelAngle) % 360
+          if diff > 180 then diff = 360 - diff
+          showLabel = diff >= minLabelAngle
+        # Keep numerals clear of the scale letter's reserved slot
+        if showLabel
+          letterDiff = Math.abs(angle - scaleLabelOffset) % 360
+          if letterDiff > 180 then letterDiff = 360 - letterDiff
+          showLabel = letterDiff >= letterMinAngle
+        if showLabel
+          lastLabelAngle = angle
+
+      ctx.strokeStyle = if isHalf then '#d00' else scale.color
+      ctx.lineWidth = lineWidth
+
+      # Draw the tick into its own ring, then place the label at the tip
+      r1 = tickRadius
+      r2 = tickRadius + tickDir * tickLen
+      x1 = @cx + r1 * Math.cos(totalAngle)
+      y1 = @cy + r1 * Math.sin(totalAngle)
+      x2 = @cx + r2 * Math.cos(totalAngle)
+      y2 = @cy + r2 * Math.sin(totalAngle)
+      ctx.beginPath()
+      ctx.moveTo(x1, y1)
+      ctx.lineTo(x2, y2)
+      ctx.stroke()
+
+      if showLabel
+        # Place the label inside the ring, at the tip of the tick
+        labelOffset = fontSize / 2 + 4
+        labelR = tickRadius + tickDir * (tickLen + labelOffset)
+        lx = @cx + labelR * Math.cos(totalAngle)
+        ly = @cy + labelR * Math.sin(totalAngle)
+        ctx.save()
+        ctx.translate(lx, ly)
+        ctx.rotate(totalAngle + Math.PI / 2)
+        ctx.fillStyle = scale.color
+        ctx.font = 'bold ' + fontSize + 'px sans-serif'
+        ctx.textAlign = 'center'
+        ctx.textBaseline = 'middle'
+        label = @_formatTickLabel(tick.value, scale)
+        ctx.fillText(label, 0, 0)
+        ctx.restore()
+
+    # Draw the scale label at the numeral radius, past the index tick.
+    # Each scale's letter sits at its own numeral radius, so outer and inner
+    # scale letters on the same ring never overlap.
+    labelAngle = (rotation + scaleLabelOffset - 90) * Math.PI / 180
+    lr = approxLabelR
+    lx = @cx + lr * Math.cos(labelAngle)
+    ly = @cy + lr * Math.sin(labelAngle)
+    ctx.save()
+    ctx.translate(lx, ly)
+    ctx.rotate(labelAngle + Math.PI / 2)
+    ctx.fillStyle = 'rgba(40, 160, 40, 0.35)'
+    ctx.font = 'bold 17px sans-serif'
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'middle'
+    ctx.fillText(scale.label, 0, 0)
+    ctx.restore()
+
+  _formatTickLabel: (value, scale) ->
+    if scale.formula.indexOf('sin') >= 0 or scale.formula.indexOf('tan') >= 0
+      if value < 1
+        value.toFixed(2) + '°'
+      else if value < 10
+        value.toFixed(1) + '°'
+      else
+        Math.round(value).toString() + '°'
+    else if scale.formula.indexOf('log10') >= 0 or scale.formula.indexOf('log(') >= 0
+      # Log scales: integers without trailing zeros
+      if value >= 1
+        Math.round(value).toString()
+      else
+        # Sub-1 values (e.g. sqrt scale): show with one decimal
+        value.toFixed(1)
+    else
+      # Linear and other scales: no non-significant trailing zeros
+      if value >= 100
+        Math.round(value).toString()
+      else if value >= 10
+        value.toFixed(0)
+      else if value >= 1
+        parseFloat(value.toFixed(1)).toString()
+      else
+        parseFloat(value.toFixed(2)).toString()
+
+  _drawCursor: ->
+    ctx = @ctx
+    angle = (@cursorAngle - 90) * Math.PI / 180
+    r1 = 0
+    r2 = @outerRadius + 8
+
+    ctx.beginPath()
+    ctx.moveTo(@cx + r1 * Math.cos(angle), @cy + r1 * Math.sin(angle))
+    ctx.lineTo(@cx + r2 * Math.cos(angle), @cy + r2 * Math.sin(angle))
+    ctx.strokeStyle = '#ff4444'
+    ctx.lineWidth = 2
+    ctx.stroke()
+
+    # Cursor arrow at outer end
+    ctx.beginPath()
+    ctx.arc(@cx + r2 * Math.cos(angle), @cy + r2 * Math.sin(angle), 4, 0, 2 * Math.PI)
+    ctx.fillStyle = '#ff4444'
+    ctx.fill()
+
+  # --- Pointer interaction ---
+
+  _bindEvents: ->
+    @canvas.addEventListener('pointerdown', (e) => @_onDown(e))
+    @canvas.addEventListener('pointermove', (e) => @_onMove(e))
+    @canvas.addEventListener('pointerup', (e) => @_onUp(e))
+    @canvas.addEventListener('pointercancel', (e) => @_onUp(e))
+
+  _pointerPos: (e) ->
+    rect = @canvas.getBoundingClientRect()
+    dx = e.clientX - rect.left - @cx
+    dy = e.clientY - rect.top - @cy
+    {dx, dy}
+
+  _pointerAngle: (e) ->
+    {dx, dy} = @_pointerPos(e)
+    angle = Math.atan2(dy, dx) * 180 / Math.PI + 90
+    ((angle % 360) + 360) % 360
+
+  _pointerRadius: (e) ->
+    {dx, dy} = @_pointerPos(e)
+    Math.sqrt(dx * dx + dy * dy)
+
+  _onDown: (e) ->
+    e.preventDefault()
+    @canvas.setPointerCapture(e.pointerId)
+    angle = @_pointerAngle(e)
+    radius = @_pointerRadius(e)
+
+    # Determine which ring the pointer is in
+    for circle, i in @config
+      {outer, inner} = @circleRadii(i)
+      if radius >= inner and radius <= outer and circle.rotatable
+        @dragging = {
+          type: 'circle'
+          index: i
+          startAngle: angle
+          startRotation: circle.rotation or 0
+        }
+        return
+
+    # Otherwise, drag the cursor
+    @dragging = {
+      type: 'cursor'
+      startAngle: angle
+      startRotation: @cursorAngle
+    }
+    @cursorAngle = angle
+    @render()
+    @onCursorMove?(angle)
+
+  _onMove: (e) ->
+    return unless @dragging
+    e.preventDefault()
+    angle = @_pointerAngle(e)
+
+    if @dragging.type is 'cursor'
+      @cursorAngle = angle
+      @render()
+      @onCursorMove?(angle)
+    else if @dragging.type is 'circle'
+      delta = angle - @dragging.startAngle
+      # normalize delta to [-180, 180]
+      while delta > 180
+        delta -= 360
+      while delta < -180
+        delta += 360
+      circle = @config[@dragging.index]
+      circle.rotation = (@dragging.startRotation + delta + 360) % 360
+      @render()
+      @onCircleRotate?(@dragging.index, circle.rotation)
+
+  _onUp: (e) ->
+    @dragging = null
+
+  # Read values at cursor position for all visible scales
+  readAtCursor: ->
+    results = []
+    for circle, i in @config
+      circleRotation = circle.rotation or 0
+      for side in ['outer', 'inner']
+        scale = circle[side]
+        continue unless scale? and scale.visible isnt false
+        continue if scale.error
+        # The cursor angle in the scale's reference frame
+        relAngle = ((@cursorAngle - circleRotation) % 360 + 360) % 360
+        value = scale.angleToValue(relAngle)
+        if value? and isFinite(value)
+          results.push {scale: scale, value: value}
+    results

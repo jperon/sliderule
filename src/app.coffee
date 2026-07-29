@@ -1,0 +1,446 @@
+# app.coffee — Entry point, UI controls, circle config, custom scale editor
+
+STORAGE_KEY = 'slide-rule-settings'
+
+class @App
+  constructor: ->
+    @canvas = document.getElementById('ruler')
+    @allScales = BUILTIN_SCALES.slice()
+    @config = @_defaultConfig()
+    @editingScale = null
+    @_loadState()
+    @ruler = new CircularRuler(@canvas, @config)
+    @ruler.onCursorMove = => @_updateReadout()
+    @ruler.onCircleRotate = =>
+      @_updateReadout()
+      @_saveState()
+    @_setupUI()
+    @_renderPanel()
+    @ruler.resize()
+    @_updateReadout()
+
+  _loadState: ->
+    try
+      raw = localStorage.getItem(STORAGE_KEY)
+      return unless raw
+      data = JSON.parse(raw)
+    catch e
+      console.warn('Failed to load settings:', e)
+      return
+
+    # Restore custom scales
+    if data.customScales
+      for def in data.customScales
+        scale = new Scale(def)
+        unless scale.error
+          @allScales.push(scale)
+
+    # Restore ring config
+    if data.rings
+      byLabel = {}
+      for s in @allScales
+        byLabel[s.label] = s
+      newConfig = []
+      for ring in data.rings
+        newConfig.push
+          inner: if ring.inner then byLabel[ring.inner] or null else null
+          outer: if ring.outer then byLabel[ring.outer] or null else null
+          rotatable: ring.rotatable or false
+          rotation: ring.rotation or 0
+      @config = newConfig if newConfig.length > 0
+
+    # Restore minTickAngle
+    if data.minTickAngle?
+      @minTickAngle = data.minTickAngle
+
+  # Default ring configuration
+  # Each ring: {inner: Scale|null, outer: Scale|null, rotatable: bool, rotation: 0}
+  _defaultConfig: ->
+    [
+      { inner: @_scaleByLabel('C'), outer: null, rotatable: true, rotation: 0 }
+      { inner: null, outer: @_scaleByLabel('D'), rotatable: false, rotation: 0 }
+    ]
+
+  # Re-render canvas, panel and readout, then persist state
+  _refresh: (relayout = false) ->
+    if relayout then @ruler.resize() else @ruler.render()
+    @_renderPanel()
+    @_updateReadout()
+    @_saveState()
+
+  _saveState: ->
+    try
+      data =
+        rings: @config.map (ring) ->
+          inner: if ring.inner then ring.inner.label else null
+          outer: if ring.outer then ring.outer.label else null
+          rotatable: ring.rotatable
+          rotation: ring.rotation
+        customScales: (s.toJSON() for s in @allScales when not s.builtin)
+        minTickAngle: @ruler.minTickAngle or 1.5
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(data))
+    catch e
+      console.warn('Failed to save settings:', e)
+
+  _setupUI: ->
+    # Toggle panel
+    toggleBtn = document.getElementById('toggle-panel')
+    panel = document.getElementById('panel')
+    closeBtn = document.getElementById('close-panel')
+    toggleBtn.addEventListener('click', => panel.classList.toggle('hidden'))
+    closeBtn.addEventListener('click', => panel.classList.add('hidden'))
+
+    # Reset
+    resetBtn = document.getElementById('reset')
+    resetBtn.addEventListener('click', => @_reset())
+
+    # Add custom scale
+    addBtn = document.getElementById('add-scale')
+    addBtn.addEventListener('click', => @_addCustomScale())
+
+    # Add ring
+    addRingBtn = document.getElementById('add-ring')
+    addRingBtn.addEventListener('click', => @_addRing())
+
+    # Min tick angle slider
+    minAngleInput = document.getElementById('min-tick-angle')
+    minAngleVal = document.getElementById('min-tick-angle-val')
+    # Restore minTickAngle from saved state
+    if @minTickAngle?
+      @ruler.minTickAngle = @minTickAngle
+      minAngleInput.value = @minTickAngle
+      minAngleVal.textContent = @minTickAngle
+    minAngleInput.addEventListener('input', (e) =>
+      @ruler.minTickAngle = parseFloat(e.target.value)
+      minAngleVal.textContent = e.target.value
+      @ruler.render()
+      @_saveState()
+    )
+
+    # Export
+    exportBtn = document.getElementById('export-scales')
+    exportBtn.addEventListener('click', => @_exportScales())
+
+    # Import
+    importBtn = document.getElementById('import-scales')
+    importBtn.addEventListener('click', => @_importScales())
+
+    # Resize
+    window.addEventListener('resize', => @ruler.resize())
+
+  _reset: ->
+    @config = @_defaultConfig()
+    @ruler.config = @config
+    @ruler.cursorAngle = 0
+    @_refresh()
+
+  _addCustomScale: ->
+    label = document.getElementById('scale-label').value.trim()
+    formula = document.getElementById('scale-formula').value.trim()
+    minVal = parseFloat(document.getElementById('scale-min').value)
+    maxVal = parseFloat(document.getElementById('scale-max').value)
+    decadesVal = parseFloat(document.getElementById('scale-decades').value)
+    color = document.getElementById('scale-color').value
+
+    unless label and formula
+      alert('Label and formula are required')
+      return
+
+    unless isFinite(minVal) and isFinite(maxVal)
+      alert('Valid min and max values are required')
+      return
+
+    unless maxVal > minVal
+      alert('Max must be greater than min')
+      return
+
+    candidate = new Scale
+      label: label
+      formula: formula
+      range: [minVal, maxVal]
+      decades: if isFinite(decadesVal) then decadesVal else null
+      color: color
+      builtin: false
+
+    if candidate.error
+      alert('Scale error: ' + candidate.error)
+      return
+
+    if @editingScale?
+      # Mutate the existing object so ring references stay valid
+      @editingScale.label = candidate.label
+      @editingScale.formula = candidate.formula
+      @editingScale.range = candidate.range
+      @editingScale.decades = candidate.decades
+      @editingScale.decadesAuto = candidate.decadesAuto
+      @editingScale.color = candidate.color
+      @editingScale.fn = candidate.fn
+      @editingScale.error = null
+    else
+      @allScales.push(candidate)
+
+    @_clearScaleForm()
+    @_refresh()
+
+  _editScale: (index) ->
+    scale = @allScales[index]
+    return if scale.builtin
+    @editingScale = scale
+    document.getElementById('scale-label').value = scale.label
+    document.getElementById('scale-formula').value = scale.formula
+    document.getElementById('scale-min').value = scale.range[0]
+    document.getElementById('scale-max').value = scale.range[1]
+    document.getElementById('scale-decades').value = if scale.decadesAuto then '' else scale.decades
+    document.getElementById('scale-color').value = scale.color
+    document.getElementById('add-scale').textContent = 'Save Scale'
+
+  _clearScaleForm: ->
+    @editingScale = null
+    document.getElementById('scale-label').value = ''
+    document.getElementById('scale-formula').value = ''
+    document.getElementById('scale-min').value = ''
+    document.getElementById('scale-max').value = ''
+    document.getElementById('scale-decades').value = ''
+    document.getElementById('add-scale').textContent = '+ Add Scale'
+
+  _deleteScale: (index) ->
+    scale = @allScales[index]
+    return if scale.builtin
+    @_clearScaleForm() if @editingScale is scale
+    @allScales.splice(index, 1)
+    # Remove from all rings
+    for ring in @config
+      ring.inner = null if ring.inner is scale
+      ring.outer = null if ring.outer is scale
+    @_refresh()
+
+  _addRing: ->
+    @config.unshift({inner: null, outer: null, rotatable: false, rotation: 0})
+    @_refresh(true)
+
+  _removeRing: (index) ->
+    @config.splice(index, 1)
+    @_refresh(true)
+
+  _setRingScale: (ringIndex, side, label) ->
+    scale = @_scaleByLabel(label)
+    @config[ringIndex][side] = scale or null
+    @_refresh()
+
+  _scaleByLabel: (label) ->
+    for s in @allScales
+      return s if s.label is label
+    null
+
+  _toggleRingRotatable: (index) ->
+    ring = @config[index]
+    ring.rotatable = not ring.rotatable
+    @ruler.render()
+    @_renderPanel()
+    @_saveState()
+
+  _exportScales: ->
+    textarea = document.getElementById('io-textarea')
+    data = JSON.stringify(@allScales.map((s) -> s.toJSON()), null, 2)
+    textarea.value = data
+
+  _importScales: ->
+    textarea = document.getElementById('io-textarea')
+    try
+      data = JSON.parse(textarea.value)
+    catch e
+      alert('Invalid JSON: ' + e.message)
+      return
+
+    unless Array.isArray(data)
+      alert('Expected an array of scale definitions')
+      return
+
+    imported = []
+    for def in data
+      scale = new Scale(def)
+      if scale.error
+        alert('Scale "' + (def.label or '?') + '" error: ' + scale.error)
+        continue
+      imported.push(scale)
+
+    if imported.length is 0
+      alert('No valid scales to import')
+      return
+
+    # Keep built-ins and replace custom scales with the imported set
+    builtins = (s for s in @allScales when s.builtin)
+    @allScales = builtins.concat(imported)
+
+    @_refresh()
+
+  _renderPanel: ->
+    @_renderRingList()
+    @_renderScaleList()
+
+  _renderRingList: ->
+    container = document.getElementById('circle-list')
+    container.innerHTML = ''
+
+    for ring, i in @config
+      item = document.createElement('div')
+      item.className = 'circle-item'
+
+      header = document.createElement('div')
+      header.className = 'circle-item-header'
+
+      title = document.createElement('span')
+      title.textContent = 'Ring ' + (@config.length - i) + (if ring.rotatable then ' (rotatable)' else ' (fixed)')
+
+      controls = document.createElement('div')
+      controls.className = 'circle-item-controls'
+
+      toggle = document.createElement('div')
+      toggle.className = 'toggle-switch' + (if ring.rotatable then ' active' else '')
+      toggle.dataset.ringIndex = i.toString()
+      toggle.addEventListener('click', (e) => @_toggleRingRotatable(parseInt(e.currentTarget.dataset.ringIndex)))
+
+      removeBtn = document.createElement('button')
+      removeBtn.className = 'circle-item-remove'
+      removeBtn.textContent = '✕'
+      removeBtn.title = 'Remove ring'
+      removeBtn.dataset.ringIndex = i.toString()
+      removeBtn.addEventListener('click', (e) => @_removeRing(parseInt(e.currentTarget.dataset.ringIndex)))
+
+      controls.appendChild(toggle)
+      controls.appendChild(removeBtn)
+      header.appendChild(title)
+      header.appendChild(controls)
+      item.appendChild(header)
+
+      slotsDiv = document.createElement('div')
+      slotsDiv.className = 'ring-slots'
+
+      for side in ['outer', 'inner']
+        slot = document.createElement('div')
+        slot.className = 'ring-slot'
+
+        slotLabel = document.createElement('span')
+        slotLabel.className = 'ring-slot-label'
+        slotLabel.textContent = if side is 'outer' then 'Outer' else 'Inner'
+        slot.appendChild(slotLabel)
+
+        dot = document.createElement('span')
+        dot.className = 'dot'
+        current = ring[side]
+        dot.style.background = if current then current.color else 'transparent'
+        slot.appendChild(dot)
+
+        select = document.createElement('select')
+        select.className = 'ring-slot-select'
+        select.dataset.ring = i.toString()
+        select.dataset.side = side
+        noneOpt = document.createElement('option')
+        noneOpt.value = ''
+        noneOpt.textContent = '— none —'
+        select.appendChild(noneOpt)
+        for scale in @allScales
+          opt = document.createElement('option')
+          opt.value = scale.label
+          opt.textContent = scale.label
+          if current is scale
+            opt.selected = true
+          select.appendChild(opt)
+        select.addEventListener('change', (e) => @_setRingScale(parseInt(e.target.dataset.ring), e.target.dataset.side, e.target.value))
+        slot.appendChild(select)
+
+        slotsDiv.appendChild(slot)
+      item.appendChild(slotsDiv)
+      container.appendChild(item)
+
+  _renderScaleList: ->
+    container = document.getElementById('scale-list')
+    container.innerHTML = ''
+
+    for scale, i in @allScales
+      item = document.createElement('div')
+      item.className = 'scale-item'
+      if scale.error
+        item.classList.add('error')
+
+      dot = document.createElement('span')
+      dot.className = 'dot'
+      dot.style.background = scale.color
+      item.appendChild(dot)
+
+      name = document.createElement('span')
+      name.className = 'name'
+      name.textContent = scale.label
+      item.appendChild(name)
+
+      formula = document.createElement('span')
+      formula.className = 'formula'
+      formula.textContent = scale.formula
+      item.appendChild(formula)
+
+      # Edit and delete buttons (only for custom scales)
+      unless scale.builtin
+        editBtn = document.createElement('button')
+        editBtn.textContent = '✎'
+        editBtn.title = 'Edit scale'
+        editBtn.dataset.scaleIndex = i.toString()
+        editBtn.addEventListener('click', (e) => @_editScale(parseInt(e.currentTarget.dataset.scaleIndex)))
+        item.appendChild(editBtn)
+
+        delBtn = document.createElement('button')
+        delBtn.textContent = '✕'
+        delBtn.title = 'Delete scale'
+        delBtn.dataset.scaleIndex = i.toString()
+        delBtn.addEventListener('click', (e) => @_deleteScale(parseInt(e.currentTarget.dataset.scaleIndex)))
+        item.appendChild(delBtn)
+
+      container.appendChild(item)
+
+  _updateReadout: ->
+    container = document.getElementById('readout-values')
+    results = @ruler.readAtCursor()
+    container.innerHTML = ''
+    if results.length is 0
+      container.innerHTML = '<span style="color:#666">No scales at cursor</span>'
+      return
+    for r in results
+      row = document.createElement('div')
+      row.className = 'readout-row'
+
+      labelSpan = document.createElement('span')
+      labelSpan.className = 'readout-label'
+      labelSpan.style.color = r.scale.color
+      labelSpan.textContent = r.scale.label
+      row.appendChild(labelSpan)
+
+      valSpan = document.createElement('span')
+      valSpan.className = 'readout-value'
+      valSpan.textContent = @_formatValue(r.value, r.scale)
+      row.appendChild(valSpan)
+
+      container.appendChild(row)
+
+  _formatValue: (value, scale) ->
+    if scale.formula.indexOf('sin') >= 0 or scale.formula.indexOf('tan') >= 0
+      value.toFixed(2) + '°'
+    else if value >= 1000
+      value.toExponential(3)
+    else if value >= 100
+      value.toFixed(1)
+    else if value >= 10
+      value.toFixed(2)
+    else if value >= 1
+      value.toFixed(3)
+    else
+      value.toFixed(4)
+
+# Boot
+window.addEventListener('DOMContentLoaded', ->
+  window.app = new App()
+
+  # Register service worker
+  if 'serviceWorker' of navigator
+    navigator.serviceWorker.register('sw.js').catch((err) ->
+      console.warn('Service worker registration failed:', err)
+    )
+)
