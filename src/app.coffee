@@ -439,13 +439,33 @@ window.addEventListener('DOMContentLoaded', ->
   window.app = new App()
 
   # Register service worker (offline-first: the app always loads instantly
-  # from cache; updates are fetched in the background and applied without
-  # ever blocking on the network).
+  # from cache; updates are fetched in the background and applied only once
+  # the user confirms via the "update available" button).
   if 'serviceWorker' of navigator
     # Only auto-reload on a *later* activation, not this page's first install
     hadController = !!navigator.serviceWorker.controller
+    updateBtn = document.getElementById('update-available')
+
+    showUpdateButton = (reg) ->
+      updateBtn.classList.remove('hidden')
+      updateBtn.onclick = ->
+        updateBtn.disabled = true
+        reg.waiting?.postMessage('skipWaiting')
 
     navigator.serviceWorker.register('sw.js').then((reg) ->
+      # A worker may already be waiting if this page loaded right after an
+      # update was fetched elsewhere
+      showUpdateButton(reg) if reg.waiting and hadController
+
+      reg.addEventListener('updatefound', ->
+        newWorker = reg.installing
+        return unless newWorker?
+        newWorker.addEventListener('statechange', ->
+          if newWorker.state is 'installed' and navigator.serviceWorker.controller
+            showUpdateButton(reg)
+        )
+      )
+
       # Check for a newer version whenever the app regains focus, since a
       # PWA is often reopened from a home-screen icon after a long time away
       document.addEventListener('visibilitychange', ->
@@ -455,8 +475,8 @@ window.addEventListener('DOMContentLoaded', ->
       console.warn('Service worker registration failed:', err)
     )
 
-    # Once a background update finishes installing, the new worker activates
-    # and claims control; reload once to pick up the new cached assets.
+    # Once the user-confirmed update finishes activating, reload once to
+    # pick up the new cached assets.
     reloading = false
     navigator.serviceWorker.addEventListener('controllerchange', ->
       return if reloading or not hadController
