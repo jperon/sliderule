@@ -106,10 +106,12 @@ class @CircularRuler
     approxLabelR = tickRadius + tickDir * (maxTickLen + labelFontSize / 2 + 4)
     minLabelAngle = (labelFontSize * 2 / approxLabelR) * 180 / Math.PI
     lastLabelAngle = null
-    # The scale letter is drawn at the numeral radius, a few degrees past the
-    # index tick; reserve that angular slot so no numeral overlaps it
-    scaleLabelOffset = 5
+    # The scale letter is drawn at the numeral radius, past the index tick;
+    # reserve that angular slot so no numeral overlaps it. The offset is set
+    # so the reserved slot's near edge clears the index tick (angle 0) by a
+    # small margin, regardless of the letter's width.
     letterMinAngle = ((17 * 0.75 * scale.label.length + labelFontSize * 2) / 2 / approxLabelR) * 180 / Math.PI
+    scaleLabelOffset = letterMinAngle + 2
 
     for tick in ticks
       angle = scale.valueToAngle(tick.value)
@@ -142,9 +144,12 @@ class @CircularRuler
           diff = Math.abs(angle - lastLabelAngle) % 360
           if diff > 180 then diff = 360 - diff
           showLabel = diff >= minLabelAngle
-        # Keep numerals clear of the scale letter's reserved slot
+        # Keep numerals clear of the scale letter's reserved slot. The
+        # letter stays fixed on screen while numerals rotate with the ring,
+        # so compare screen-space angles (numeral: angle + rotation).
         if showLabel
-          letterDiff = Math.abs(angle - scaleLabelOffset) % 360
+          screenAngle = ((angle + rotation) % 360 + 360) % 360
+          letterDiff = Math.abs(screenAngle - scaleLabelOffset) % 360
           if letterDiff > 180 then letterDiff = 360 - letterDiff
           showLabel = letterDiff >= letterMinAngle
         if showLabel
@@ -184,8 +189,10 @@ class @CircularRuler
 
     # Draw the scale label at the numeral radius, past the index tick.
     # Each scale's letter sits at its own numeral radius, so outer and inner
-    # scale letters on the same ring never overlap.
-    labelAngle = (rotation + scaleLabelOffset - 90) * Math.PI / 180
+    # scale letters on the same ring never overlap. The letter stays fixed
+    # on screen (independent of rotation) so it doesn't wander as the user
+    # turns a rotatable ring.
+    labelAngle = (scaleLabelOffset - 90) * Math.PI / 180
     lr = approxLabelR
     lx = @cx + lr * Math.cos(labelAngle)
     ly = @cy + lr * Math.sin(labelAngle)

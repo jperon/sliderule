@@ -1,6 +1,6 @@
 # sw.coffee — Service worker for offline PWA
 
-CACHE_NAME = 'slide-rule-v29'
+CACHE_NAME = 'slide-rule-v32'
 ASSETS = [
   './'
   './index.html'

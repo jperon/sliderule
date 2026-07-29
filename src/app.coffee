@@ -438,9 +438,29 @@ class @App
 window.addEventListener('DOMContentLoaded', ->
   window.app = new App()
 
-  # Register service worker
+  # Register service worker (offline-first: the app always loads instantly
+  # from cache; updates are fetched in the background and applied without
+  # ever blocking on the network).
   if 'serviceWorker' of navigator
-    navigator.serviceWorker.register('sw.js').catch((err) ->
+    # Only auto-reload on a *later* activation, not this page's first install
+    hadController = !!navigator.serviceWorker.controller
+
+    navigator.serviceWorker.register('sw.js').then((reg) ->
+      # Check for a newer version whenever the app regains focus, since a
+      # PWA is often reopened from a home-screen icon after a long time away
+      document.addEventListener('visibilitychange', ->
+        reg.update() if document.visibilityState is 'visible'
+      )
+    ).catch((err) ->
       console.warn('Service worker registration failed:', err)
+    )
+
+    # Once a background update finishes installing, the new worker activates
+    # and claims control; reload once to pick up the new cached assets.
+    reloading = false
+    navigator.serviceWorker.addEventListener('controllerchange', ->
+      return if reloading or not hadController
+      reloading = true
+      window.location.reload()
     )
 )
