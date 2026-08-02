@@ -7,22 +7,25 @@
       this.ctx = canvas.getContext('2d');
       this.config = config; // array of circle objects
       this.cursorAngle = 0; // degrees, 0 = top (12 o'clock)
+      this.globalRotation = 0; // degrees, applied on top of every ring's own rotation
       this.dpr = window.devicePixelRatio || 1;
       this.width = 0;
       this.height = 0;
       this.cx = 0;
       this.cy = 0;
+      this.offCenter = false; // display option: shift center left for phone screens
       this.outerRadius = 0;
       this.ringWidth = 0;
-      this.dragging = null; // {type: 'circle'|'cursor', index, startAngle, startRotation}
+      this.dragging = null; // {type: 'circle'|'cursor'|'global', index, startAngle, startRotation}
       this.onCursorMove = null; // callback(angle)
       this.onCircleRotate = null; // callback(index, angle)
+      this.onGlobalRotate = null; // callback(angle)
       this._bindEvents();
       this.resize();
     }
 
     resize() {
-      var nCircles;
+      var holeR, lastHasBoth, lastRing, minHoleR, nCircles;
       this.width = window.innerWidth;
       this.height = window.innerHeight;
       this.canvas.style.width = this.width + 'px';
@@ -30,19 +33,35 @@
       this.canvas.width = this.width * this.dpr;
       this.canvas.height = this.height * this.dpr;
       this.ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
-      this.cx = this.width / 2;
       this.cy = this.height / 2;
-      this.outerRadius = Math.min(this.width, this.height) / 2 - 8;
+      if (this.offCenter) {
+        this.cx = this.width / 4;
+        this.outerRadius = Math.min(this.width * 0.75, this.height / 2 - 8);
+      } else {
+        this.cx = this.width / 2;
+        this.outerRadius = Math.min(this.width, this.height) / 2 - 8;
+      }
       nCircles = this.config.length;
       this.ringWidth = this.outerRadius / (nCircles * 1.5 + 1);
+      // The innermost ring's inner edge borders the empty center (not another
+      // ring), so unlike every other ring it can grow into that space if it
+      // needs the extra room — e.g. it carries two scales — without disturbing
+      // any other ring's layout. Only borrow from the center when necessary,
+      // and never past a small minimum so a pivot area always remains.
+      lastRing = this.config[nCircles - 1];
+      lastHasBoth = (lastRing != null) && (lastRing.outer != null) && lastRing.outer.visible !== false && (lastRing.inner != null) && lastRing.inner.visible !== false;
+      holeR = this.outerRadius - nCircles * this.ringWidth;
+      minHoleR = this.ringWidth * 0.6;
+      this.lastRingExtra = lastHasBoth ? Math.max(0, Math.min(this.ringWidth * 0.6, holeR - minHoleR)) : 0;
       return this.render();
     }
 
     // Get radius range for a circle index
     circleRadii(index) {
-      var innerR, outerR;
+      var extra, innerR, outerR;
       outerR = this.outerRadius - index * this.ringWidth;
-      innerR = outerR - this.ringWidth;
+      extra = index === this.config.length - 1 ? this.lastRingExtra || 0 : 0;
+      innerR = outerR - this.ringWidth - extra;
       return {
         outer: outerR,
         inner: innerR
@@ -70,13 +89,13 @@
     }
 
     _drawCircle(index, circle) {
-      var ctx, innerR, j, len, outerR, ref, results1, rotation, scale, side;
+      var ctx, hasBoth, innerR, j, len, outerR, ref, results1, rotation, scale, side;
       ctx = this.ctx;
       ({
         outer: outerR,
         inner: innerR
       } = this.circleRadii(index));
-      rotation = circle.rotation || 0; // degrees
+      rotation = (circle.rotation || 0) + (this.globalRotation || 0); // degrees
       
       // Draw ring background (subtle shading for rotatable circles)
       if (circle.rotatable) {
@@ -95,8 +114,12 @@
       ctx.beginPath();
       ctx.arc(this.cx, this.cy, innerR, 0, 2 * Math.PI);
       ctx.stroke();
+      // Draw scales on this ring. When a ring carries scales on both edges,
+      // each one only gets half the ring's width to grow into, so their ticks
+      // and numerals (which extend inward from their own edge) don't meet and
+      // overlap in the middle.
+      hasBoth = (circle.outer != null) && circle.outer.visible !== false && (circle.inner != null) && circle.inner.visible !== false;
       ref = ['outer', 'inner'];
-      // Draw scales on this ring
       results1 = [];
       for (j = 0, len = ref.length; j < len; j++) {
         side = ref[j];
@@ -104,13 +127,13 @@
         if (!((scale != null) && scale.visible !== false)) {
           continue;
         }
-        results1.push(this._drawScale(scale, outerR, innerR, rotation, side));
+        results1.push(this._drawScale(scale, outerR, innerR, rotation, side, index, hasBoth));
       }
       return results1;
     }
 
-    _drawScale(scale, outerR, innerR, rotation, side) {
-      var angle, approxLabelR, ctx, diff, fontSize, isHalf, isOuter, j, label, labelAngle, labelFontSize, labelOffset, labelR, lastLabelAngle, len, letterDiff, letterMinAngle, level, lineWidth, lr, lx, ly, maxTickLen, minLabelAngle, r1, r2, ringWidth, scaleLabelOffset, showLabel, tick, tickDir, tickLen, tickRadius, ticks, totalAngle, x1, x2, y1, y2;
+    _drawScale(scale, outerR, innerR, rotation, side, ringIndex = 0, hasBoth = false) {
+      var angle, angularOffset, approxLabelR, budget, ctx, diff, fontSize, isHalf, isOuter, j, label, labelAngle, labelFontSize, labelGap, labelHalfHeight, labelR, labelSlot, labelTotalAngle, lastLabelAngle, len, letterDiff, letterFontSize, letterMinAngle, level, lineWidth, lr, lx, ly, maxTickLen, minLabelAngle, r1, r2, ringWidth, scaleLabelOffset, screenAngle, showLabel, sizeFactor, tick, tickDir, tickLen, tickRadius, ticks, totalAngle, x1, x2, y1, y2;
       if (scale.error) {
         return;
       }
@@ -123,17 +146,46 @@
       // Thus adjacent rings face each other across a shared circle.
       tickDir = isOuter ? -1 : +1;
       ringWidth = outerR - innerR;
-      maxTickLen = Math.max(6, Math.min(20, ringWidth - 8));
+      budget = hasBoth ? ringWidth / 2 : ringWidth;
       // Labels must never collide: skip one that is too close to the previously
       // drawn label. The threshold is the angular width of a ~2-digit label.
-      labelFontSize = 22;
-      approxLabelR = tickRadius + tickDir * (maxTickLen + labelFontSize / 2 + 4);
+      // Font size scales with the space available to this scale (itself derived
+      // from viewport size), so text stays legible on small screens, shrinks
+      // to fit when a ring hosts two scales, and stays proportionate on large
+      // screens without any one label's extent exceeding its half of the ring.
+      // The numeral sits beside its tick (angular offset) rather than beyond
+      // its tip, so it costs almost no extra radial depth; it can afford to be
+      // noticeably larger than when it had to fit within tickLen + full height.
+      // A single-scale ring has twice the budget of a two-scale ring; use a
+      // smaller factor for it so its numerals aren't disproportionately huge
+      // compared to neighboring rings.
+      sizeFactor = hasBoth ? 0.55 : 0.32;
+      labelFontSize = Math.max(9, Math.min(24, budget * sizeFactor));
+      letterFontSize = labelFontSize * (17 / 22);
+      // Reserve room for the label past the tick tip so tick + label together
+      // stay within this scale's half of the ring; otherwise, on a ring with
+      // both an inner and an outer scale, the two sets of numerals meet and
+      // overlap at the ring's midline. The label is vertically centered on its
+      // anchor (textBaseline 'middle'), so roughly half its height reaches
+      // further toward the ring's midline than the anchor point itself —
+      // that half-height must be reserved too.
+      labelGap = labelFontSize * 0.3 + 5;
+      labelHalfHeight = labelFontSize * 0.4;
+      maxTickLen = Math.max(6, Math.min(20, budget - labelGap - labelHalfHeight - 2));
+      approxLabelR = tickRadius + tickDir * (maxTickLen + labelGap);
       minLabelAngle = (labelFontSize * 2 / approxLabelR) * 180 / Math.PI;
       lastLabelAngle = null;
-      // The scale letter is drawn at the numeral radius, a few degrees past the
-      // index tick; reserve that angular slot so no numeral overlaps it
-      scaleLabelOffset = 5;
-      letterMinAngle = ((17 * 0.75 * scale.label.length + labelFontSize * 2) / 2 / approxLabelR) * 180 / Math.PI;
+      // The scale letter is drawn at the numeral radius, past the index tick;
+      // reserve that angular slot so no numeral overlaps it. The offset is set
+      // so the reserved slot's near edge clears the index tick (angle 0) by a
+      // small margin, regardless of the letter's width.
+      letterMinAngle = ((letterFontSize * 0.75 * scale.label.length + labelFontSize * 2) / 2 / approxLabelR) * 180 / Math.PI;
+      // Stagger each ring/side's fixed label to a distinct angle. Without this,
+      // every ring's letter (and adjacent numerals) would sit at the same
+      // screen angle near the index tick and stack up radially into a jumble
+      // whenever several rings share the same rotation (e.g. the default state).
+      labelSlot = 2 * ringIndex + (isOuter ? 0 : 1);
+      scaleLabelOffset = letterMinAngle + 2 + labelSlot * 12;
       for (j = 0, len = ticks.length; j < len; j++) {
         tick = ticks[j];
         angle = scale.valueToAngle(tick.value);
@@ -169,9 +221,12 @@
             }
             showLabel = diff >= minLabelAngle;
           }
-          // Keep numerals clear of the scale letter's reserved slot
+          // Keep numerals clear of the scale letter's reserved slot. The
+          // letter stays fixed on screen while numerals rotate with the ring,
+          // so compare screen-space angles (numeral: angle + rotation).
           if (showLabel) {
-            letterDiff = Math.abs(angle - scaleLabelOffset) % 360;
+            screenAngle = ((angle + rotation) % 360 + 360) % 360;
+            letterDiff = Math.abs(screenAngle - scaleLabelOffset) % 360;
             if (letterDiff > 180) {
               letterDiff = 360 - letterDiff;
             }
@@ -195,17 +250,21 @@
         ctx.lineTo(x2, y2);
         ctx.stroke();
         if (showLabel) {
-          // Place the label inside the ring, at the tip of the tick
-          labelOffset = fontSize / 2 + 4;
-          labelR = tickRadius + tickDir * (tickLen + labelOffset);
-          lx = this.cx + labelR * Math.cos(totalAngle);
-          ly = this.cy + labelR * Math.sin(totalAngle);
+          // Place the label just past the tick's tip, with a clear radial gap,
+          // and anchor it on its FIRST character (not its center) so multi-
+          // character labels like "0.5" don't have their leading digit swing
+          // back over the tick line.
+          labelR = tickRadius + tickDir * (tickLen + labelGap);
+          angularOffset = ((lineWidth / 2 + 2) / labelR) * (180 / Math.PI);
+          labelTotalAngle = totalAngle + angularOffset * Math.PI / 180;
+          lx = this.cx + labelR * Math.cos(labelTotalAngle);
+          ly = this.cy + labelR * Math.sin(labelTotalAngle);
           ctx.save();
           ctx.translate(lx, ly);
-          ctx.rotate(totalAngle + Math.PI / 2);
+          ctx.rotate(labelTotalAngle + Math.PI / 2);
           ctx.fillStyle = scale.color;
           ctx.font = 'bold ' + fontSize + 'px sans-serif';
-          ctx.textAlign = 'center';
+          ctx.textAlign = 'left';
           ctx.textBaseline = 'middle';
           label = this._formatTickLabel(tick.value, scale);
           ctx.fillText(label, 0, 0);
@@ -214,8 +273,10 @@
       }
       // Draw the scale label at the numeral radius, past the index tick.
       // Each scale's letter sits at its own numeral radius, so outer and inner
-      // scale letters on the same ring never overlap.
-      labelAngle = (rotation + scaleLabelOffset - 90) * Math.PI / 180;
+      // scale letters on the same ring never overlap. The letter stays fixed
+      // on screen (independent of rotation) so it doesn't wander as the user
+      // turns a rotatable ring.
+      labelAngle = (scaleLabelOffset - 90) * Math.PI / 180;
       lr = approxLabelR;
       lx = this.cx + lr * Math.cos(labelAngle);
       ly = this.cy + lr * Math.sin(labelAngle);
@@ -223,7 +284,7 @@
       ctx.translate(lx, ly);
       ctx.rotate(labelAngle + Math.PI / 2);
       ctx.fillStyle = 'rgba(40, 160, 40, 0.35)';
-      ctx.font = 'bold 17px sans-serif';
+      ctx.font = 'bold ' + letterFontSize + 'px sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText(scale.label, 0, 0);
@@ -318,7 +379,13 @@
     }
 
     _onDown(e) {
-      var angle, circle, i, inner, j, len, outer, radius, ref;
+      var angle, circle, hubR, i, inner, j, len, outer, radius, ref;
+      // Ignore a second simultaneous touch (already dragging with another
+      // pointer): leave it unclaimed and don't prevent its default behavior,
+      // so a two-finger pinch is left for the browser to zoom natively.
+      if (this.dragging != null) {
+        return;
+      }
       e.preventDefault();
       this.canvas.setPointerCapture(e.pointerId);
       angle = this._pointerAngle(e);
@@ -331,6 +398,7 @@
         if (radius >= inner && radius <= outer && circle.rotatable) {
           this.dragging = {
             type: 'circle',
+            pointerId: e.pointerId,
             index: i,
             startAngle: angle,
             startRotation: circle.rotation || 0
@@ -338,9 +406,23 @@
           return;
         }
       }
+      ({
+        // A drag inside the empty hub at the center rotates every ring together
+        inner: hubR
+      } = this.circleRadii(this.config.length - 1));
+      if (this.config.length > 0 && radius < hubR) {
+        this.dragging = {
+          type: 'global',
+          pointerId: e.pointerId,
+          startAngle: angle,
+          startRotation: this.globalRotation || 0
+        };
+        return;
+      }
       // Otherwise, drag the cursor
       this.dragging = {
         type: 'cursor',
+        pointerId: e.pointerId,
         startAngle: angle,
         startRotation: this.cursorAngle
       };
@@ -350,8 +432,8 @@
     }
 
     _onMove(e) {
-      var angle, circle, delta;
-      if (!this.dragging) {
+      var angle, circle, delta, ref;
+      if (((ref = this.dragging) != null ? ref.pointerId : void 0) !== e.pointerId) {
         return;
       }
       e.preventDefault();
@@ -373,10 +455,25 @@
         circle.rotation = (this.dragging.startRotation + delta + 360) % 360;
         this.render();
         return typeof this.onCircleRotate === "function" ? this.onCircleRotate(this.dragging.index, circle.rotation) : void 0;
+      } else if (this.dragging.type === 'global') {
+        delta = angle - this.dragging.startAngle;
+        while (delta > 180) {
+          delta -= 360;
+        }
+        while (delta < -180) {
+          delta += 360;
+        }
+        this.globalRotation = (this.dragging.startRotation + delta + 360) % 360;
+        this.render();
+        return typeof this.onGlobalRotate === "function" ? this.onGlobalRotate(this.globalRotation) : void 0;
       }
     }
 
     _onUp(e) {
+      var ref;
+      if (((ref = this.dragging) != null ? ref.pointerId : void 0) !== e.pointerId) {
+        return;
+      }
       return this.dragging = null;
     }
 
@@ -399,7 +496,7 @@
             continue;
           }
           // The cursor angle in the scale's reference frame
-          relAngle = ((this.cursorAngle - circleRotation) % 360 + 360) % 360;
+          relAngle = ((this.cursorAngle - circleRotation - (this.globalRotation || 0)) % 360 + 360) % 360;
           value = scale.angleToValue(relAngle);
           if ((value != null) && isFinite(value)) {
             results.push({

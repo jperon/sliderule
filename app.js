@@ -20,6 +20,10 @@
         this._updateReadout();
         return this._saveState();
       };
+      this.ruler.onGlobalRotate = () => {
+        this._updateReadout();
+        return this._saveState();
+      };
       this._setupUI();
       this._renderPanel();
       this.ruler.resize();
@@ -75,7 +79,15 @@
       }
       // Restore minTickAngle
       if (data.minTickAngle != null) {
-        return this.minTickAngle = data.minTickAngle;
+        this.minTickAngle = data.minTickAngle;
+      }
+      // Restore offCenter
+      if (data.offCenter != null) {
+        this.offCenter = data.offCenter;
+      }
+      // Restore globalRotation
+      if (data.globalRotation != null) {
+        return this.globalRotation = data.globalRotation;
       }
     }
 
@@ -134,7 +146,9 @@
             }
             return results1;
           }).call(this),
-          minTickAngle: this.ruler.minTickAngle || 1.5
+          minTickAngle: this.ruler.minTickAngle || 1.5,
+          offCenter: this.ruler.offCenter || false,
+          globalRotation: this.ruler.globalRotation || 0
         };
         return localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
       } catch (error) {
@@ -144,7 +158,7 @@
     }
 
     _setupUI() {
-      var addBtn, addRingBtn, closeBtn, exportBtn, importBtn, minAngleInput, minAngleVal, panel, resetBtn, toggleBtn;
+      var addBtn, addRingBtn, closeBtn, exportBtn, importBtn, minAngleInput, minAngleVal, offCenterInput, panel, resetBtn, toggleBtn;
       // Toggle panel
       toggleBtn = document.getElementById('toggle-panel');
       panel = document.getElementById('panel');
@@ -185,6 +199,20 @@
         this.ruler.render();
         return this._saveState();
       });
+      // Off-center layout toggle
+      offCenterInput = document.getElementById('off-center');
+      if (this.offCenter != null) {
+        this.ruler.offCenter = this.offCenter;
+        offCenterInput.checked = this.offCenter;
+      }
+      offCenterInput.addEventListener('change', (e) => {
+        this.ruler.offCenter = e.target.checked;
+        this.ruler.resize();
+        return this._saveState();
+      });
+      if (this.globalRotation != null) {
+        this.ruler.globalRotation = this.globalRotation;
+      }
       // Export
       exportBtn = document.getElementById('export-scales');
       exportBtn.addEventListener('click', () => {
@@ -205,6 +233,7 @@
       this.config = this._defaultConfig();
       this.ruler.config = this.config;
       this.ruler.cursorAngle = 0;
+      this.ruler.globalRotation = 0;
       return this._refresh();
     }
 
@@ -588,11 +617,60 @@
 
   // Boot
   window.addEventListener('DOMContentLoaded', function() {
+    var hadController, reloading, showUpdateButton, updateBtn;
     window.app = new App();
-    // Register service worker
+    // Register service worker (offline-first: the app always loads instantly
+    // from cache; updates are fetched in the background and applied only once
+    // the user confirms via the "update available" button).
     if ('serviceWorker' in navigator) {
-      return navigator.serviceWorker.register('sw.js').catch(function(err) {
+      // Only auto-reload on a *later* activation, not this page's first install
+      hadController = !!navigator.serviceWorker.controller;
+      updateBtn = document.getElementById('update-available');
+      showUpdateButton = function(reg) {
+        updateBtn.classList.remove('hidden');
+        return updateBtn.onclick = function() {
+          var ref;
+          updateBtn.disabled = true;
+          return (ref = reg.waiting) != null ? ref.postMessage('skipWaiting') : void 0;
+        };
+      };
+      navigator.serviceWorker.register('sw.js').then(function(reg) {
+        if (reg.waiting && hadController) {
+          // A worker may already be waiting if this page loaded right after an
+          // update was fetched elsewhere
+          showUpdateButton(reg);
+        }
+        reg.addEventListener('updatefound', function() {
+          var newWorker;
+          newWorker = reg.installing;
+          if (newWorker == null) {
+            return;
+          }
+          return newWorker.addEventListener('statechange', function() {
+            if (newWorker.state === 'installed' && navigator.serviceWorker.controller) {
+              return showUpdateButton(reg);
+            }
+          });
+        });
+        // Check for a newer version whenever the app regains focus, since a
+        // PWA is often reopened from a home-screen icon after a long time away
+        return document.addEventListener('visibilitychange', function() {
+          if (document.visibilityState === 'visible') {
+            return reg.update();
+          }
+        });
+      }).catch(function(err) {
         return console.warn('Service worker registration failed:', err);
+      });
+      // Once the user-confirmed update finishes activating, reload once to
+      // pick up the new cached assets.
+      reloading = false;
+      return navigator.serviceWorker.addEventListener('controllerchange', function() {
+        if (reloading || !hadController) {
+          return;
+        }
+        reloading = true;
+        return window.location.reload();
       });
     }
   });
