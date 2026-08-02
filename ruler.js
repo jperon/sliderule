@@ -157,7 +157,7 @@
     }
 
     _drawScale(scale, outerR, innerR, rotation, side, ringIndex = 0, hasBoth = false) {
-      var angle, angularOffset, approxLabelR, budget, ctx, diff, fontSize, isHalf, isOuter, j, label, labelAngle, labelFontSize, labelGap, labelHalfHeight, labelR, labelSlot, labelTotalAngle, lastLabelAngle, len, letterDiff, letterFontSize, letterMinAngle, level, lineWidth, lr, lx, ly, maxTickLen, minLabelAngle, r1, r2, ringWidth, scaleLabelOffset, screenAngle, showLabel, sizeFactor, tick, tickDir, tickLen, tickRadius, ticks, totalAngle, x1, x2, y1, y2;
+      var angle, angularOffset, approxLabelR, budget, ctx, diff, fontSize, isHalf, isOuter, j, label, labelAngle, labelFontSize, labelGap, labelHalfHeight, labelR, labelSlot, labelTotalAngle, lastLabelAngle, len, letterDiff, letterFontSize, letterMinAngle, level, lineWidth, lr, lx, ly, maxTickLen, minLabelAngle, r1, r2, ringWidth, scaleLabelOffset, screenAngle, showLabel, sizeFactor, tick, tickColor, tickDir, tickLen, tickRadius, ticks, totalAngle, x1, x2, y1, y2;
       if (scale.error) {
         return;
       }
@@ -210,6 +210,10 @@
       // whenever several rings share the same rotation (e.g. the default state).
       labelSlot = 2 * ringIndex + (isOuter ? 0 : 1);
       scaleLabelOffset = letterMinAngle + 2 + labelSlot * 12;
+      // Built-in scale colors are dark grays meant for a white background —
+      // invisible against dark mode's true black. Use white for ticks and
+      // numerals there instead.
+      tickColor = this.darkMode ? '#fff' : scale.color;
       for (j = 0, len = ticks.length; j < len; j++) {
         tick = ticks[j];
         angle = scale.valueToAngle(tick.value);
@@ -260,7 +264,7 @@
             lastLabelAngle = angle;
           }
         }
-        ctx.strokeStyle = isHalf ? '#d00' : scale.color;
+        ctx.strokeStyle = isHalf ? '#d00' : tickColor;
         ctx.lineWidth = lineWidth;
         // Draw the tick into its own ring, then place the label at the tip
         r1 = tickRadius;
@@ -286,7 +290,7 @@
           ctx.save();
           ctx.translate(lx, ly);
           ctx.rotate(labelTotalAngle + Math.PI / 2);
-          ctx.fillStyle = scale.color;
+          ctx.fillStyle = tickColor;
           ctx.font = 'bold ' + fontSize + 'px sans-serif';
           ctx.textAlign = 'left';
           ctx.textBaseline = 'middle';
