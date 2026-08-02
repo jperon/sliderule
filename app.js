@@ -28,6 +28,19 @@
       this._renderPanel();
       this.ruler.resize();
       this._updateReadout();
+      // A backgrounded/frozen tab can come back to the foreground (task
+      // switcher resume, WebAPK task reuse) with its canvas left stale or
+      // blank, since the canvas only gets redrawn on a 'resize' event or at
+      // initial load. Force a fresh layout + redraw whenever the page becomes
+      // visible again to guard against that.
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') {
+          return this.ruler.resize();
+        }
+      });
+      window.addEventListener('pageshow', () => {
+        return this.ruler.resize();
+      });
     }
 
     _loadState() {
