@@ -174,6 +174,10 @@ class @CircularRuler
     # whenever several rings share the same rotation (e.g. the default state).
     labelSlot = 2 * ringIndex + (if isOuter then 0 else 1)
     scaleLabelOffset = letterMinAngle + 2 + labelSlot * 12
+    # Built-in scale colors are dark grays meant for a white background —
+    # invisible against dark mode's true black. Use white for ticks and
+    # numerals there instead.
+    tickColor = if @darkMode then '#fff' else scale.color
 
     for tick in ticks
       angle = scale.valueToAngle(tick.value)
@@ -217,7 +221,7 @@ class @CircularRuler
         if showLabel
           lastLabelAngle = angle
 
-      ctx.strokeStyle = if isHalf then '#d00' else scale.color
+      ctx.strokeStyle = if isHalf then '#d00' else tickColor
       ctx.lineWidth = lineWidth
 
       # Draw the tick into its own ring, then place the label at the tip
@@ -245,7 +249,7 @@ class @CircularRuler
         ctx.save()
         ctx.translate(lx, ly)
         ctx.rotate(labelTotalAngle + Math.PI / 2)
-        ctx.fillStyle = scale.color
+        ctx.fillStyle = tickColor
         ctx.font = 'bold ' + fontSize + 'px sans-serif'
         ctx.textAlign = 'left'
         ctx.textBaseline = 'middle'
