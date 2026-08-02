@@ -17,6 +17,7 @@
       this.outerRadius = 0;
       this.ringWidth = 0;
       this.dragging = null; // {type: 'circle'|'cursor'|'global', index, startAngle, startRotation}
+      this.darkMode = false; // display option: true black background for OLED
       this.onCursorMove = null; // callback(angle)
       this.onCircleRotate = null; // callback(index, angle)
       this.onGlobalRotate = null; // callback(angle)
@@ -68,16 +69,38 @@
       };
     }
 
+    // Canvas color palette for the current display mode. True black background
+    // in dark mode (not dark gray) since this is meant for OLED screens, where
+    // black pixels are actually off.
+    _theme() {
+      if (this.darkMode) {
+        return {
+          bg: '#000',
+          bgBorder: '#555',
+          ringBorder: '#444',
+          ringShade: 'rgba(255,255,255,0.04)'
+        };
+      } else {
+        return {
+          bg: '#fff',
+          bgBorder: '#999',
+          ringBorder: '#bbb',
+          ringShade: 'rgba(0,0,0,0.02)'
+        };
+      }
+    }
+
     render() {
-      var circle, ctx, i, j, len, ref;
+      var circle, ctx, i, j, len, ref, theme;
       ctx = this.ctx;
+      theme = this._theme();
       ctx.clearRect(0, 0, this.width, this.height);
       // Draw background circle
       ctx.beginPath();
       ctx.arc(this.cx, this.cy, this.outerRadius + 4, 0, 2 * Math.PI);
-      ctx.fillStyle = '#fff';
+      ctx.fillStyle = theme.bg;
       ctx.fill();
-      ctx.strokeStyle = '#999';
+      ctx.strokeStyle = theme.bgBorder;
       ctx.lineWidth = 1;
       ctx.stroke();
       ref = this.config;
@@ -89,8 +112,9 @@
     }
 
     _drawCircle(index, circle) {
-      var ctx, hasBoth, innerR, j, len, outerR, ref, results1, rotation, scale, side;
+      var ctx, hasBoth, innerR, j, len, outerR, ref, results1, rotation, scale, side, theme;
       ctx = this.ctx;
+      theme = this._theme();
       ({
         outer: outerR,
         inner: innerR
@@ -102,13 +126,13 @@
         ctx.beginPath();
         ctx.arc(this.cx, this.cy, outerR, 0, 2 * Math.PI);
         ctx.arc(this.cx, this.cy, innerR, 0, 2 * Math.PI, true);
-        ctx.fillStyle = 'rgba(0,0,0,0.02)';
+        ctx.fillStyle = theme.ringShade;
         ctx.fill();
       }
       // Draw ring borders
       ctx.beginPath();
       ctx.arc(this.cx, this.cy, outerR, 0, 2 * Math.PI);
-      ctx.strokeStyle = '#bbb';
+      ctx.strokeStyle = theme.ringBorder;
       ctx.lineWidth = 1;
       ctx.stroke();
       ctx.beginPath();

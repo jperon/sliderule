@@ -87,7 +87,11 @@
       }
       // Restore globalRotation
       if (data.globalRotation != null) {
-        return this.globalRotation = data.globalRotation;
+        this.globalRotation = data.globalRotation;
+      }
+      // Restore darkMode
+      if (data.darkMode != null) {
+        return this.darkMode = data.darkMode;
       }
     }
 
@@ -148,7 +152,8 @@
           }).call(this),
           minTickAngle: this.ruler.minTickAngle || 1.5,
           offCenter: this.ruler.offCenter || false,
-          globalRotation: this.ruler.globalRotation || 0
+          globalRotation: this.ruler.globalRotation || 0,
+          darkMode: this.ruler.darkMode || false
         };
         return localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
       } catch (error) {
@@ -158,7 +163,7 @@
     }
 
     _setupUI() {
-      var addBtn, addRingBtn, closeBtn, exportBtn, importBtn, minAngleInput, minAngleVal, offCenterInput, panel, resetBtn, toggleBtn;
+      var addBtn, addRingBtn, closeBtn, darkModeInput, exportBtn, importBtn, minAngleInput, minAngleVal, offCenterInput, panel, resetBtn, toggleBtn;
       // Toggle panel
       toggleBtn = document.getElementById('toggle-panel');
       panel = document.getElementById('panel');
@@ -213,6 +218,19 @@
       if (this.globalRotation != null) {
         this.ruler.globalRotation = this.globalRotation;
       }
+      // Dark mode toggle
+      darkModeInput = document.getElementById('dark-mode');
+      if (this.darkMode != null) {
+        this.ruler.darkMode = this.darkMode;
+        darkModeInput.checked = this.darkMode;
+      }
+      document.body.classList.toggle('dark', this.ruler.darkMode);
+      darkModeInput.addEventListener('change', (e) => {
+        this.ruler.darkMode = e.target.checked;
+        document.body.classList.toggle('dark', e.target.checked);
+        this.ruler.render();
+        return this._saveState();
+      });
       // Export
       exportBtn = document.getElementById('export-scales');
       exportBtn.addEventListener('click', () => {
