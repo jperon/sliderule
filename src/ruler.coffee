@@ -6,16 +6,19 @@ class @CircularRuler
     @ctx = canvas.getContext('2d')
     @config = config          # array of circle objects
     @cursorAngle = 0          # degrees, 0 = top (12 o'clock)
+    @globalRotation = 0       # degrees, applied on top of every ring's own rotation
     @dpr = window.devicePixelRatio or 1
     @width = 0
     @height = 0
     @cx = 0
     @cy = 0
+    @offCenter = false        # display option: shift center left for phone screens
     @outerRadius = 0
     @ringWidth = 0
-    @dragging = null           # {type: 'circle'|'cursor', index, startAngle, startRotation}
+    @dragging = null           # {type: 'circle'|'cursor'|'global', index, startAngle, startRotation}
     @onCursorMove = null       # callback(angle)
     @onCircleRotate = null     # callback(index, angle)
+    @onGlobalRotate = null     # callback(angle)
     @_bindEvents()
     @resize()
 
@@ -27,17 +30,33 @@ class @CircularRuler
     @canvas.width = @width * @dpr
     @canvas.height = @height * @dpr
     @ctx.setTransform(@dpr, 0, 0, @dpr, 0, 0)
-    @cx = @width / 2
     @cy = @height / 2
-    @outerRadius = Math.min(@width, @height) / 2 - 8
+    if @offCenter
+      @cx = @width / 4
+      @outerRadius = Math.min(@width * 0.75, @height / 2 - 8)
+    else
+      @cx = @width / 2
+      @outerRadius = Math.min(@width, @height) / 2 - 8
     nCircles = @config.length
     @ringWidth = @outerRadius / (nCircles * 1.5 + 1)
+    # The innermost ring's inner edge borders the empty center (not another
+    # ring), so unlike every other ring it can grow into that space if it
+    # needs the extra room — e.g. it carries two scales — without disturbing
+    # any other ring's layout. Only borrow from the center when necessary,
+    # and never past a small minimum so a pivot area always remains.
+    lastRing = @config[nCircles - 1]
+    lastHasBoth = lastRing? and lastRing.outer? and lastRing.outer.visible isnt false and \
+                  lastRing.inner? and lastRing.inner.visible isnt false
+    holeR = @outerRadius - nCircles * @ringWidth
+    minHoleR = @ringWidth * 0.6
+    @lastRingExtra = if lastHasBoth then Math.max(0, Math.min(@ringWidth * 0.6, holeR - minHoleR)) else 0
     @render()
 
   # Get radius range for a circle index
   circleRadii: (index) ->
     outerR = @outerRadius - index * @ringWidth
-    innerR = outerR - @ringWidth
+    extra = if index is @config.length - 1 then @lastRingExtra or 0 else 0
+    innerR = outerR - @ringWidth - extra
     {outer: outerR, inner: innerR}
 
   render: ->
@@ -61,7 +80,7 @@ class @CircularRuler
   _drawCircle: (index, circle) ->
     ctx = @ctx
     {outer: outerR, inner: innerR} = @circleRadii(index)
-    rotation = circle.rotation or 0  # degrees
+    rotation = (circle.rotation or 0) + (@globalRotation or 0)  # degrees
 
     # Draw ring background (subtle shading for rotatable circles)
     if circle.rotatable
@@ -103,7 +122,6 @@ class @CircularRuler
     tickDir = if isOuter then -1 else +1
     ringWidth = outerR - innerR
     budget = if hasBoth then ringWidth / 2 else ringWidth
-    maxTickLen = Math.max(6, Math.min(20, budget - 8))
 
     # Labels must never collide: skip one that is too close to the previously
     # drawn label. The threshold is the angular width of a ~2-digit label.
@@ -120,7 +138,17 @@ class @CircularRuler
     sizeFactor = if hasBoth then 0.55 else 0.32
     labelFontSize = Math.max(9, Math.min(24, budget * sizeFactor))
     letterFontSize = labelFontSize * (17 / 22)
-    approxLabelR = tickRadius + tickDir * (maxTickLen + labelFontSize * 0.3 + 5)
+    # Reserve room for the label past the tick tip so tick + label together
+    # stay within this scale's half of the ring; otherwise, on a ring with
+    # both an inner and an outer scale, the two sets of numerals meet and
+    # overlap at the ring's midline. The label is vertically centered on its
+    # anchor (textBaseline 'middle'), so roughly half its height reaches
+    # further toward the ring's midline than the anchor point itself —
+    # that half-height must be reserved too.
+    labelGap = labelFontSize * 0.3 + 5
+    labelHalfHeight = labelFontSize * 0.4
+    maxTickLen = Math.max(6, Math.min(20, budget - labelGap - labelHalfHeight - 2))
+    approxLabelR = tickRadius + tickDir * (maxTickLen + labelGap)
     minLabelAngle = (labelFontSize * 2 / approxLabelR) * 180 / Math.PI
     lastLabelAngle = null
     # The scale letter is drawn at the numeral radius, past the index tick;
@@ -197,7 +225,7 @@ class @CircularRuler
         # and anchor it on its FIRST character (not its center) so multi-
         # character labels like "0.5" don't have their leading digit swing
         # back over the tick line.
-        labelR = tickRadius + tickDir * (tickLen + fontSize * 0.3 + 5)
+        labelR = tickRadius + tickDir * (tickLen + labelGap)
         angularOffset = ((lineWidth / 2 + 2) / labelR) * (180 / Math.PI)
         labelTotalAngle = totalAngle + angularOffset * Math.PI / 180
         lx = @cx + labelR * Math.cos(labelTotalAngle)
@@ -301,6 +329,10 @@ class @CircularRuler
     Math.sqrt(dx * dx + dy * dy)
 
   _onDown: (e) ->
+    # Ignore a second simultaneous touch (already dragging with another
+    # pointer): leave it unclaimed and don't prevent its default behavior,
+    # so a two-finger pinch is left for the browser to zoom natively.
+    return if @dragging?
     e.preventDefault()
     @canvas.setPointerCapture(e.pointerId)
     angle = @_pointerAngle(e)
@@ -312,15 +344,28 @@ class @CircularRuler
       if radius >= inner and radius <= outer and circle.rotatable
         @dragging = {
           type: 'circle'
+          pointerId: e.pointerId
           index: i
           startAngle: angle
           startRotation: circle.rotation or 0
         }
         return
 
+    # A drag inside the empty hub at the center rotates every ring together
+    {inner: hubR} = @circleRadii(@config.length - 1)
+    if @config.length > 0 and radius < hubR
+      @dragging = {
+        type: 'global'
+        pointerId: e.pointerId
+        startAngle: angle
+        startRotation: @globalRotation or 0
+      }
+      return
+
     # Otherwise, drag the cursor
     @dragging = {
       type: 'cursor'
+      pointerId: e.pointerId
       startAngle: angle
       startRotation: @cursorAngle
     }
@@ -329,7 +374,7 @@ class @CircularRuler
     @onCursorMove?(angle)
 
   _onMove: (e) ->
-    return unless @dragging
+    return unless @dragging?.pointerId is e.pointerId
     e.preventDefault()
     angle = @_pointerAngle(e)
 
@@ -348,8 +393,18 @@ class @CircularRuler
       circle.rotation = (@dragging.startRotation + delta + 360) % 360
       @render()
       @onCircleRotate?(@dragging.index, circle.rotation)
+    else if @dragging.type is 'global'
+      delta = angle - @dragging.startAngle
+      while delta > 180
+        delta -= 360
+      while delta < -180
+        delta += 360
+      @globalRotation = (@dragging.startRotation + delta + 360) % 360
+      @render()
+      @onGlobalRotate?(@globalRotation)
 
   _onUp: (e) ->
+    return unless @dragging?.pointerId is e.pointerId
     @dragging = null
 
   # Read values at cursor position for all visible scales
@@ -362,7 +417,7 @@ class @CircularRuler
         continue unless scale? and scale.visible isnt false
         continue if scale.error
         # The cursor angle in the scale's reference frame
-        relAngle = ((@cursorAngle - circleRotation) % 360 + 360) % 360
+        relAngle = ((@cursorAngle - circleRotation - (@globalRotation or 0)) % 360 + 360) % 360
         value = scale.angleToValue(relAngle)
         if value? and isFinite(value)
           results.push {scale: scale, value: value}
