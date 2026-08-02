@@ -22,6 +22,16 @@ class @App
     @ruler.resize()
     @_updateReadout()
 
+    # A backgrounded/frozen tab can come back to the foreground (task
+    # switcher resume, WebAPK task reuse) with its canvas left stale or
+    # blank, since the canvas only gets redrawn on a 'resize' event or at
+    # initial load. Force a fresh layout + redraw whenever the page becomes
+    # visible again to guard against that.
+    document.addEventListener('visibilitychange', =>
+      @ruler.resize() if document.visibilityState is 'visible'
+    )
+    window.addEventListener('pageshow', => @ruler.resize())
+
   _loadState: ->
     try
       raw = localStorage.getItem(STORAGE_KEY)
