@@ -64,6 +64,10 @@ class @App
     if data.globalRotation?
       @globalRotation = data.globalRotation
 
+    # Restore darkMode
+    if data.darkMode?
+      @darkMode = data.darkMode
+
   # Default ring configuration
   # Each ring: {inner: Scale|null, outer: Scale|null, rotatable: bool, rotation: 0}
   _defaultConfig: ->
@@ -91,6 +95,7 @@ class @App
         minTickAngle: @ruler.minTickAngle or 1.5
         offCenter: @ruler.offCenter or false
         globalRotation: @ruler.globalRotation or 0
+        darkMode: @ruler.darkMode or false
       localStorage.setItem(STORAGE_KEY, JSON.stringify(data))
     catch e
       console.warn('Failed to save settings:', e)
@@ -142,6 +147,19 @@ class @App
     )
     if @globalRotation?
       @ruler.globalRotation = @globalRotation
+
+    # Dark mode toggle
+    darkModeInput = document.getElementById('dark-mode')
+    if @darkMode?
+      @ruler.darkMode = @darkMode
+      darkModeInput.checked = @darkMode
+    document.body.classList.toggle('dark', @ruler.darkMode)
+    darkModeInput.addEventListener('change', (e) =>
+      @ruler.darkMode = e.target.checked
+      document.body.classList.toggle('dark', e.target.checked)
+      @ruler.render()
+      @_saveState()
+    )
 
     # Export
     exportBtn = document.getElementById('export-scales')

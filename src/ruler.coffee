@@ -16,6 +16,7 @@ class @CircularRuler
     @outerRadius = 0
     @ringWidth = 0
     @dragging = null           # {type: 'circle'|'cursor'|'global', index, startAngle, startRotation}
+    @darkMode = false          # display option: true black background for OLED
     @onCursorMove = null       # callback(angle)
     @onCircleRotate = null     # callback(index, angle)
     @onGlobalRotate = null     # callback(angle)
@@ -59,16 +60,26 @@ class @CircularRuler
     innerR = outerR - @ringWidth - extra
     {outer: outerR, inner: innerR}
 
+  # Canvas color palette for the current display mode. True black background
+  # in dark mode (not dark gray) since this is meant for OLED screens, where
+  # black pixels are actually off.
+  _theme: ->
+    if @darkMode
+      {bg: '#000', bgBorder: '#555', ringBorder: '#444', ringShade: 'rgba(255,255,255,0.04)'}
+    else
+      {bg: '#fff', bgBorder: '#999', ringBorder: '#bbb', ringShade: 'rgba(0,0,0,0.02)'}
+
   render: ->
     ctx = @ctx
+    theme = @_theme()
     ctx.clearRect(0, 0, @width, @height)
 
     # Draw background circle
     ctx.beginPath()
     ctx.arc(@cx, @cy, @outerRadius + 4, 0, 2 * Math.PI)
-    ctx.fillStyle = '#fff'
+    ctx.fillStyle = theme.bg
     ctx.fill()
-    ctx.strokeStyle = '#999'
+    ctx.strokeStyle = theme.bgBorder
     ctx.lineWidth = 1
     ctx.stroke()
 
@@ -79,6 +90,7 @@ class @CircularRuler
 
   _drawCircle: (index, circle) ->
     ctx = @ctx
+    theme = @_theme()
     {outer: outerR, inner: innerR} = @circleRadii(index)
     rotation = (circle.rotation or 0) + (@globalRotation or 0)  # degrees
 
@@ -87,13 +99,13 @@ class @CircularRuler
       ctx.beginPath()
       ctx.arc(@cx, @cy, outerR, 0, 2 * Math.PI)
       ctx.arc(@cx, @cy, innerR, 0, 2 * Math.PI, true)
-      ctx.fillStyle = 'rgba(0,0,0,0.02)'
+      ctx.fillStyle = theme.ringShade
       ctx.fill()
 
     # Draw ring borders
     ctx.beginPath()
     ctx.arc(@cx, @cy, outerR, 0, 2 * Math.PI)
-    ctx.strokeStyle = '#bbb'
+    ctx.strokeStyle = theme.ringBorder
     ctx.lineWidth = 1
     ctx.stroke()
     ctx.beginPath()
