@@ -2,11 +2,11 @@
 html(lang="en")
   head
     meta(charset="UTF-8")
-    meta(name="viewport", content="width=device-width, initial-scale=1.0, user-scalable=no")
+    meta(name="viewport", content="width=device-width, initial-scale=1.0")
     meta(http-equiv="Cache-Control", content="no-cache, no-store, must-revalidate")
     link(rel="manifest" href="manifest.json")
     link(rel="stylesheet" href="styles.css")
-    title Circular Slide Rule
+    title Sliderule
   body
     #app
       canvas#ruler(aria-label="Circular slide rule")
@@ -31,6 +31,8 @@ html(lang="en")
             label(for="min-tick-angle") Min tick angle (°)
             input#min-tick-angle(type="range" min="0.5" max="5" step="0.1" value="1.5")
             span#min-tick-angle-val 1.5
+            label(for="off-center") Off-center layout (phone screens)
+            input#off-center(type="checkbox")
         .panel-section
           h3 Custom Scales
           #scale-editor
@@ -50,6 +52,6 @@ html(lang="en")
             button#export-scales(type="button") Export JSON
             button#import-scales(type="button") Import JSON
           textarea#io-textarea(placeholder="Paste scale JSON here..." rows="4")
-    script(src="scales.js?v=40")
-    script(src="ruler.js?v=40")
-    script(src="app.js?v=40")
+    script(src="scales.js?v=45")
+    script(src="ruler.js?v=45")
+    script(src="app.js?v=45")

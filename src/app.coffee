@@ -14,6 +14,9 @@ class @App
     @ruler.onCircleRotate = =>
       @_updateReadout()
       @_saveState()
+    @ruler.onGlobalRotate = =>
+      @_updateReadout()
+      @_saveState()
     @_setupUI()
     @_renderPanel()
     @ruler.resize()
@@ -53,6 +56,14 @@ class @App
     if data.minTickAngle?
       @minTickAngle = data.minTickAngle
 
+    # Restore offCenter
+    if data.offCenter?
+      @offCenter = data.offCenter
+
+    # Restore globalRotation
+    if data.globalRotation?
+      @globalRotation = data.globalRotation
+
   # Default ring configuration
   # Each ring: {inner: Scale|null, outer: Scale|null, rotatable: bool, rotation: 0}
   _defaultConfig: ->
@@ -78,6 +89,8 @@ class @App
           rotation: ring.rotation
         customScales: (s.toJSON() for s in @allScales when not s.builtin)
         minTickAngle: @ruler.minTickAngle or 1.5
+        offCenter: @ruler.offCenter or false
+        globalRotation: @ruler.globalRotation or 0
       localStorage.setItem(STORAGE_KEY, JSON.stringify(data))
     catch e
       console.warn('Failed to save settings:', e)
@@ -117,6 +130,19 @@ class @App
       @_saveState()
     )
 
+    # Off-center layout toggle
+    offCenterInput = document.getElementById('off-center')
+    if @offCenter?
+      @ruler.offCenter = @offCenter
+      offCenterInput.checked = @offCenter
+    offCenterInput.addEventListener('change', (e) =>
+      @ruler.offCenter = e.target.checked
+      @ruler.resize()
+      @_saveState()
+    )
+    if @globalRotation?
+      @ruler.globalRotation = @globalRotation
+
     # Export
     exportBtn = document.getElementById('export-scales')
     exportBtn.addEventListener('click', => @_exportScales())
@@ -132,6 +158,7 @@ class @App
     @config = @_defaultConfig()
     @ruler.config = @config
     @ruler.cursorAngle = 0
+    @ruler.globalRotation = 0
     @_refresh()
 
   _addCustomScale: ->
