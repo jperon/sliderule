@@ -29,6 +29,17 @@
       var holeR, lastHasBoth, lastRing, minHoleR, nCircles;
       this.width = window.innerWidth;
       this.height = window.innerHeight;
+      // On some WebView launches (notably WebAPK cold starts) the viewport
+      // briefly reports 0x0 before layout settles. Rendering with that would
+      // throw (negative radius) and, since no further real resize event
+      // follows, leave the canvas permanently blank. Retry on the next frame
+      // instead until real dimensions are available.
+      if (this.width <= 0 || this.height <= 0) {
+        requestAnimationFrame(() => {
+          return this.resize();
+        });
+        return;
+      }
       this.canvas.style.width = this.width + 'px';
       this.canvas.style.height = this.height + 'px';
       this.canvas.width = this.width * this.dpr;
@@ -37,10 +48,10 @@
       this.cy = this.height / 2;
       if (this.offCenter) {
         this.cx = this.width / 4;
-        this.outerRadius = Math.min(this.width * 0.75, this.height / 2 - 8);
+        this.outerRadius = Math.max(0, Math.min(this.width * 0.75, this.height / 2 - 8));
       } else {
         this.cx = this.width / 2;
-        this.outerRadius = Math.min(this.width, this.height) / 2 - 8;
+        this.outerRadius = Math.max(0, Math.min(this.width, this.height) / 2 - 8);
       }
       nCircles = this.config.length;
       this.ringWidth = this.outerRadius / (nCircles * 1.5 + 1);
