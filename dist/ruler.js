@@ -476,7 +476,8 @@
             pointerId: e.pointerId,
             index: i,
             startAngle: angle,
-            startRotation: circle.rotation || 0
+            startRotation: circle.rotation || 0,
+            lastAngle: angle
           };
           return;
         }
@@ -490,7 +491,8 @@
           type: 'global',
           pointerId: e.pointerId,
           startAngle: angle,
-          startRotation: this.globalRotation || 0
+          startRotation: this.globalRotation || 0,
+          lastAngle: angle
         };
         return;
       }
@@ -499,7 +501,8 @@
         type: 'cursor',
         pointerId: e.pointerId,
         startAngle: angle,
-        startRotation: this.cursorAngle
+        startRotation: this.cursorAngle,
+        lastAngle: angle
       };
       this.cursorAngle = angle;
       this.render();
@@ -507,12 +510,28 @@
     }
 
     _onMove(e) {
-      var angle, circle, delta, ref;
+      var angle, circle, delta, diff, ref;
       if (((ref = this.dragging) != null ? ref.pointerId : void 0) !== e.pointerId) {
         return;
       }
       e.preventDefault();
       angle = this._pointerAngle(e);
+      // Touchscreens report an inaccurate contact point in the last event(s)
+      // before liftoff (the touch centroid shifts as the finger rolls off the
+      // glass), producing a small jerky jump right at release. Damp it with a
+      // simple low-pass filter, applied only to touch so mouse/pen keep full
+      // precision.
+      if (e.pointerType === 'touch') {
+        diff = angle - this.dragging.lastAngle;
+        while (diff > 180) {
+          diff -= 360;
+        }
+        while (diff < -180) {
+          diff += 360;
+        }
+        angle = ((this.dragging.lastAngle + diff * 0.5) % 360 + 360) % 360;
+      }
+      this.dragging.lastAngle = angle;
       if (this.dragging.type === 'cursor') {
         this.cursorAngle = angle;
         this.render();

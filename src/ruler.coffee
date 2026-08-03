@@ -394,6 +394,7 @@ class @CircularRuler
           index: i
           startAngle: angle
           startRotation: circle.rotation or 0
+          lastAngle: angle
         }
         return
 
@@ -405,6 +406,7 @@ class @CircularRuler
         pointerId: e.pointerId
         startAngle: angle
         startRotation: @globalRotation or 0
+        lastAngle: angle
       }
       return
 
@@ -414,6 +416,7 @@ class @CircularRuler
       pointerId: e.pointerId
       startAngle: angle
       startRotation: @cursorAngle
+      lastAngle: angle
     }
     @cursorAngle = angle
     @render()
@@ -423,6 +426,20 @@ class @CircularRuler
     return unless @dragging?.pointerId is e.pointerId
     e.preventDefault()
     angle = @_pointerAngle(e)
+
+    # Touchscreens report an inaccurate contact point in the last event(s)
+    # before liftoff (the touch centroid shifts as the finger rolls off the
+    # glass), producing a small jerky jump right at release. Damp it with a
+    # simple low-pass filter, applied only to touch so mouse/pen keep full
+    # precision.
+    if e.pointerType is 'touch'
+      diff = angle - @dragging.lastAngle
+      while diff > 180
+        diff -= 360
+      while diff < -180
+        diff += 360
+      angle = ((@dragging.lastAngle + diff * 0.5) % 360 + 360) % 360
+    @dragging.lastAngle = angle
 
     if @dragging.type is 'cursor'
       @cursorAngle = angle
