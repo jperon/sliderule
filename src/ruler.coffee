@@ -26,6 +26,14 @@ class @CircularRuler
   resize: ->
     @width = window.innerWidth
     @height = window.innerHeight
+    # On some WebView launches (notably WebAPK cold starts) the viewport
+    # briefly reports 0x0 before layout settles. Rendering with that would
+    # throw (negative radius) and, since no further real resize event
+    # follows, leave the canvas permanently blank. Retry on the next frame
+    # instead until real dimensions are available.
+    if @width <= 0 or @height <= 0
+      requestAnimationFrame(=> @resize())
+      return
     @canvas.style.width = @width + 'px'
     @canvas.style.height = @height + 'px'
     @canvas.width = @width * @dpr
@@ -34,10 +42,10 @@ class @CircularRuler
     @cy = @height / 2
     if @offCenter
       @cx = @width / 4
-      @outerRadius = Math.min(@width * 0.75, @height / 2 - 8)
+      @outerRadius = Math.max(0, Math.min(@width * 0.75, @height / 2 - 8))
     else
       @cx = @width / 2
-      @outerRadius = Math.min(@width, @height) / 2 - 8
+      @outerRadius = Math.max(0, Math.min(@width, @height) / 2 - 8)
     nCircles = @config.length
     @ringWidth = @outerRadius / (nCircles * 1.5 + 1)
     # The innermost ring's inner edge borders the empty center (not another
