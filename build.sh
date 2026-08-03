@@ -9,6 +9,7 @@ mkdir -p "$DIST/icons"
 
 # Compile Pug -> HTML
 node_modules/.bin/pug "$SRC/index.pug" -o "$DIST/"
+node_modules/.bin/pug "$SRC/privacy.pug" -o "$DIST/"
 
 # Compile CoffeeScript -> JS
 node_modules/.bin/coffee -c -o "$DIST" "$SRC/scales.coffee"

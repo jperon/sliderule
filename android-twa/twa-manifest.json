@@ -1,0 +1,47 @@
+{
+  "packageId": "ovh.prn.apps.sliderule",
+  "host": "apps.prn.ovh",
+  "name": "Sliderule",
+  "launcherName": "Sliderule",
+  "display": "standalone",
+  "themeColor": "#ffffffff",
+  "themeColorDark": "#000000ff",
+  "navigationColor": "#000000ff",
+  "navigationColorDark": "#000000ff",
+  "navigationDividerColor": "#00000000",
+  "navigationDividerColorDark": "#00000000",
+  "backgroundColor": "#ffffffff",
+  "enableNotifications": false,
+  "startUrl": "/sliderule/",
+  "iconUrl": "https://apps.prn.ovh/sliderule/icons/icon-512.png",
+  "maskableIconUrl": "https://apps.prn.ovh/sliderule/icons/icon-512.png",
+  "splashScreenFadeOutDuration": 300,
+  "signingKey": {
+    "path": "./keystore/android.keystore",
+    "alias": "sliderule"
+  },
+  "appVersionCode": 1,
+  "appVersion": "1.0.0",
+  "shortcuts": [],
+  "generatorApp": "bubblewrap-cli",
+  "webManifestUrl": "https://apps.prn.ovh/sliderule/manifest.json",
+  "fallbackType": "customtabs",
+  "features": {},
+  "alphaDependencies": {
+    "enabled": false
+  },
+  "enableSiteSettingsShortcut": true,
+  "isChromeOSOnly": false,
+  "isMetaQuest": false,
+  "fullScopeUrl": "https://apps.prn.ovh/sliderule/",
+  "minSdkVersion": 21,
+  "orientation": "any",
+  "fingerprints": [
+    {
+      "name": "Release key (prn.ovh)",
+      "value": "10:A8:A7:BD:AA:23:6B:5E:D1:55:7F:89:1B:1F:A2:33:33:A7:7C:11:2F:43:5B:E4:E2:1F:20:14:6A:03:5C:2A"
+    }
+  ],
+  "additionalTrustedOrigins": [],
+  "retainedBundles": []
+}

@@ -179,6 +179,44 @@ class @CircularRuler
     # numerals there instead.
     tickColor = if @darkMode then '#fff' else scale.color
 
+    # Numerals must never be hidden by the letter: find the nearest angle to
+    # the preferred slot where the letter doesn't overlap any numeral that
+    # will actually be drawn (rather than skip numerals near the letter).
+    occupiedAngles = []
+    prevOccupied = null
+    for tick in ticks
+      continue unless (tick.level or 1) is 1
+      angle = scale.valueToAngle(tick.value)
+      continue unless angle?
+      if prevOccupied?
+        diff = Math.abs(angle - prevOccupied) % 360
+        diff = 360 - diff if diff > 180
+        continue if diff < minLabelAngle
+      prevOccupied = angle
+      occupiedAngles.push(((angle + rotation) % 360 + 360) % 360)
+    labelOffset = scaleLabelOffset
+    step = 3
+    spread = 0
+    while spread <= 60
+      candidates = if spread is 0 then [scaleLabelOffset] else [scaleLabelOffset + spread, scaleLabelOffset - spread]
+      clearCandidate = null
+      for candidate in candidates
+        norm = ((candidate % 360) + 360) % 360
+        clear = true
+        for occupied in occupiedAngles
+          d = Math.abs(norm - occupied) % 360
+          d = 360 - d if d > 180
+          if d < letterMinAngle
+            clear = false
+            break
+        if clear
+          clearCandidate = norm
+          break
+      if clearCandidate?
+        labelOffset = clearCandidate
+        break
+      spread += step
+
     for tick in ticks
       angle = scale.valueToAngle(tick.value)
       continue unless angle?
@@ -210,14 +248,6 @@ class @CircularRuler
           diff = Math.abs(angle - lastLabelAngle) % 360
           if diff > 180 then diff = 360 - diff
           showLabel = diff >= minLabelAngle
-        # Keep numerals clear of the scale letter's reserved slot. The
-        # letter stays fixed on screen while numerals rotate with the ring,
-        # so compare screen-space angles (numeral: angle + rotation).
-        if showLabel
-          screenAngle = ((angle + rotation) % 360 + 360) % 360
-          letterDiff = Math.abs(screenAngle - scaleLabelOffset) % 360
-          if letterDiff > 180 then letterDiff = 360 - letterDiff
-          showLabel = letterDiff >= letterMinAngle
         if showLabel
           lastLabelAngle = angle
 
@@ -262,7 +292,7 @@ class @CircularRuler
     # scale letters on the same ring never overlap. The letter stays fixed
     # on screen (independent of rotation) so it doesn't wander as the user
     # turns a rotatable ring.
-    labelAngle = (scaleLabelOffset - 90) * Math.PI / 180
+    labelAngle = (labelOffset - 90) * Math.PI / 180
     lr = approxLabelR
     lx = @cx + lr * Math.cos(labelAngle)
     ly = @cy + lr * Math.sin(labelAngle)

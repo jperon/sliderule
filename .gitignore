@@ -1,1 +1,9 @@
 node_modules/
+android-twa/keystore/
+android-twa/secrets/
+android-twa/build/
+android-twa/app/build/
+android-twa/.gradle/
+*.apk
+*.aab
+*.idsig

@@ -20,10 +20,27 @@
         this._updateReadout();
         return this._saveState();
       };
+      this.ruler.onGlobalRotate = () => {
+        this._updateReadout();
+        return this._saveState();
+      };
       this._setupUI();
       this._renderPanel();
       this.ruler.resize();
       this._updateReadout();
+      // A backgrounded/frozen tab can come back to the foreground (task
+      // switcher resume, WebAPK task reuse) with its canvas left stale or
+      // blank, since the canvas only gets redrawn on a 'resize' event or at
+      // initial load. Force a fresh layout + redraw whenever the page becomes
+      // visible again to guard against that.
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') {
+          return this.ruler.resize();
+        }
+      });
+      window.addEventListener('pageshow', () => {
+        return this.ruler.resize();
+      });
     }
 
     _loadState() {
@@ -75,7 +92,19 @@
       }
       // Restore minTickAngle
       if (data.minTickAngle != null) {
-        return this.minTickAngle = data.minTickAngle;
+        this.minTickAngle = data.minTickAngle;
+      }
+      // Restore offCenter
+      if (data.offCenter != null) {
+        this.offCenter = data.offCenter;
+      }
+      // Restore globalRotation
+      if (data.globalRotation != null) {
+        this.globalRotation = data.globalRotation;
+      }
+      // Restore darkMode
+      if (data.darkMode != null) {
+        return this.darkMode = data.darkMode;
       }
     }
 
@@ -134,7 +163,10 @@
             }
             return results1;
           }).call(this),
-          minTickAngle: this.ruler.minTickAngle || 1.5
+          minTickAngle: this.ruler.minTickAngle || 1.5,
+          offCenter: this.ruler.offCenter || false,
+          globalRotation: this.ruler.globalRotation || 0,
+          darkMode: this.ruler.darkMode || false
         };
         return localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
       } catch (error) {
@@ -144,7 +176,7 @@
     }
 
     _setupUI() {
-      var addBtn, addRingBtn, closeBtn, exportBtn, importBtn, minAngleInput, minAngleVal, panel, resetBtn, toggleBtn;
+      var addBtn, addRingBtn, closeBtn, darkModeInput, exportBtn, importBtn, minAngleInput, minAngleVal, offCenterInput, panel, resetBtn, toggleBtn;
       // Toggle panel
       toggleBtn = document.getElementById('toggle-panel');
       panel = document.getElementById('panel');
@@ -185,6 +217,33 @@
         this.ruler.render();
         return this._saveState();
       });
+      // Off-center layout toggle
+      offCenterInput = document.getElementById('off-center');
+      if (this.offCenter != null) {
+        this.ruler.offCenter = this.offCenter;
+        offCenterInput.checked = this.offCenter;
+      }
+      offCenterInput.addEventListener('change', (e) => {
+        this.ruler.offCenter = e.target.checked;
+        this.ruler.resize();
+        return this._saveState();
+      });
+      if (this.globalRotation != null) {
+        this.ruler.globalRotation = this.globalRotation;
+      }
+      // Dark mode toggle
+      darkModeInput = document.getElementById('dark-mode');
+      if (this.darkMode != null) {
+        this.ruler.darkMode = this.darkMode;
+        darkModeInput.checked = this.darkMode;
+      }
+      document.body.classList.toggle('dark', this.ruler.darkMode);
+      darkModeInput.addEventListener('change', (e) => {
+        this.ruler.darkMode = e.target.checked;
+        document.body.classList.toggle('dark', e.target.checked);
+        this.ruler.render();
+        return this._saveState();
+      });
       // Export
       exportBtn = document.getElementById('export-scales');
       exportBtn.addEventListener('click', () => {
@@ -205,6 +264,7 @@
       this.config = this._defaultConfig();
       this.ruler.config = this.config;
       this.ruler.cursorAngle = 0;
+      this.ruler.globalRotation = 0;
       return this._refresh();
     }
 

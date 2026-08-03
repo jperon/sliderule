@@ -8,6 +8,7 @@
     "watch": "bash build.sh --watch"
   },
   "devDependencies": {
+    "@bubblewrap/cli": "^1.25.0",
     "coffeescript": "^2.7.0",
     "pug": "^3.0.2",
     "pug-cli": "^1.0.0-alpha6"

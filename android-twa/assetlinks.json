@@ -1,0 +1,10 @@
+[{
+  "relation": ["delegate_permission/common.handle_all_urls"],
+  "target": {
+    "namespace": "android_app",
+    "package_name": "ovh.prn.apps.sliderule",
+    "sha256_cert_fingerprints": [
+      "10:A8:A7:BD:AA:23:6B:5E:D1:55:7F:89:1B:1F:A2:33:33:A7:7C:11:2F:43:5B:E4:E2:1F:20:14:6A:03:5C:2A"
+    ]
+  }
+}]
