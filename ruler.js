@@ -476,8 +476,7 @@
             pointerId: e.pointerId,
             index: i,
             startAngle: angle,
-            startRotation: circle.rotation || 0,
-            lastAngle: angle
+            startRotation: circle.rotation || 0
           };
           return;
         }
@@ -491,8 +490,7 @@
           type: 'global',
           pointerId: e.pointerId,
           startAngle: angle,
-          startRotation: this.globalRotation || 0,
-          lastAngle: angle
+          startRotation: this.globalRotation || 0
         };
         return;
       }
@@ -501,8 +499,7 @@
         type: 'cursor',
         pointerId: e.pointerId,
         startAngle: angle,
-        startRotation: this.cursorAngle,
-        lastAngle: angle
+        startRotation: this.cursorAngle
       };
       this.cursorAngle = angle;
       this.render();
@@ -510,32 +507,26 @@
     }
 
     _onMove(e) {
-      var angle, circle, delta, diff, ref;
+      var angle, circle, delta, ref, speed;
       if (((ref = this.dragging) != null ? ref.pointerId : void 0) !== e.pointerId) {
         return;
       }
       e.preventDefault();
       angle = this._pointerAngle(e);
-      // Touchscreens report an inaccurate contact point in the last event(s)
-      // before liftoff (the touch centroid shifts as the finger rolls off the
-      // glass), producing a small jerky jump right at release. Damp it with a
-      // simple low-pass filter, applied only to touch so mouse/pen keep full
-      // precision.
-      if (e.pointerType === 'touch') {
-        diff = angle - this.dragging.lastAngle;
-        while (diff > 180) {
-          diff -= 360;
-        }
-        while (diff < -180) {
-          diff += 360;
-        }
-        angle = ((this.dragging.lastAngle + diff * 0.5) % 360 + 360) % 360;
-      }
-      this.dragging.lastAngle = angle;
+      // In precise mode, the ring/cursor rotates at a tenth of the finger's
+      // angular movement, for finer control on touchscreens.
+      speed = this.precise ? 0.1 : 1;
       if (this.dragging.type === 'cursor') {
-        this.cursorAngle = angle;
+        delta = angle - this.dragging.startAngle;
+        while (delta > 180) {
+          delta -= 360;
+        }
+        while (delta < -180) {
+          delta += 360;
+        }
+        this.cursorAngle = ((this.dragging.startAngle + delta * speed) % 360 + 360) % 360;
         this.render();
-        return typeof this.onCursorMove === "function" ? this.onCursorMove(angle) : void 0;
+        return typeof this.onCursorMove === "function" ? this.onCursorMove(this.cursorAngle) : void 0;
       } else if (this.dragging.type === 'circle') {
         delta = angle - this.dragging.startAngle;
         // normalize delta to [-180, 180]
@@ -546,7 +537,7 @@
           delta += 360;
         }
         circle = this.config[this.dragging.index];
-        circle.rotation = (this.dragging.startRotation + delta + 360) % 360;
+        circle.rotation = (this.dragging.startRotation + delta * speed + 360) % 360;
         this.render();
         return typeof this.onCircleRotate === "function" ? this.onCircleRotate(this.dragging.index, circle.rotation) : void 0;
       } else if (this.dragging.type === 'global') {
@@ -557,7 +548,7 @@
         while (delta < -180) {
           delta += 360;
         }
-        this.globalRotation = (this.dragging.startRotation + delta + 360) % 360;
+        this.globalRotation = (this.dragging.startRotation + delta * speed + 360) % 360;
         this.render();
         return typeof this.onGlobalRotate === "function" ? this.onGlobalRotate(this.globalRotation) : void 0;
       }
