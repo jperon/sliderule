@@ -394,7 +394,6 @@ class @CircularRuler
           index: i
           startAngle: angle
           startRotation: circle.rotation or 0
-          lastAngle: angle
         }
         return
 
@@ -406,7 +405,6 @@ class @CircularRuler
         pointerId: e.pointerId
         startAngle: angle
         startRotation: @globalRotation or 0
-        lastAngle: angle
       }
       return
 
@@ -416,7 +414,6 @@ class @CircularRuler
       pointerId: e.pointerId
       startAngle: angle
       startRotation: @cursorAngle
-      lastAngle: angle
     }
     @cursorAngle = angle
     @render()
@@ -426,25 +423,19 @@ class @CircularRuler
     return unless @dragging?.pointerId is e.pointerId
     e.preventDefault()
     angle = @_pointerAngle(e)
-
-    # Touchscreens report an inaccurate contact point in the last event(s)
-    # before liftoff (the touch centroid shifts as the finger rolls off the
-    # glass), producing a small jerky jump right at release. Damp it with a
-    # simple low-pass filter, applied only to touch so mouse/pen keep full
-    # precision.
-    if e.pointerType is 'touch'
-      diff = angle - @dragging.lastAngle
-      while diff > 180
-        diff -= 360
-      while diff < -180
-        diff += 360
-      angle = ((@dragging.lastAngle + diff * 0.5) % 360 + 360) % 360
-    @dragging.lastAngle = angle
+    # In precise mode, the ring/cursor rotates at a tenth of the finger's
+    # angular movement, for finer control on touchscreens.
+    speed = if @precise then 0.1 else 1
 
     if @dragging.type is 'cursor'
-      @cursorAngle = angle
+      delta = angle - @dragging.startAngle
+      while delta > 180
+        delta -= 360
+      while delta < -180
+        delta += 360
+      @cursorAngle = ((@dragging.startAngle + delta * speed) % 360 + 360) % 360
       @render()
-      @onCursorMove?(angle)
+      @onCursorMove?(@cursorAngle)
     else if @dragging.type is 'circle'
       delta = angle - @dragging.startAngle
       # normalize delta to [-180, 180]
@@ -453,7 +444,7 @@ class @CircularRuler
       while delta < -180
         delta += 360
       circle = @config[@dragging.index]
-      circle.rotation = (@dragging.startRotation + delta + 360) % 360
+      circle.rotation = (@dragging.startRotation + delta * speed + 360) % 360
       @render()
       @onCircleRotate?(@dragging.index, circle.rotation)
     else if @dragging.type is 'global'
@@ -462,7 +453,7 @@ class @CircularRuler
         delta -= 360
       while delta < -180
         delta += 360
-      @globalRotation = (@dragging.startRotation + delta + 360) % 360
+      @globalRotation = (@dragging.startRotation + delta * speed + 360) % 360
       @render()
       @onGlobalRotate?(@globalRotation)
 

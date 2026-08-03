@@ -122,6 +122,15 @@ class @App
     resetBtn = document.getElementById('reset')
     resetBtn.addEventListener('click', => @_reset())
 
+    # Precise mode toggle: slows ring/cursor rotation to 1/10 speed for
+    # finer control, especially useful on touchscreens.
+    preciseToggle = document.getElementById('precise-toggle')
+    @ruler.precise = false
+    preciseToggle.addEventListener('click', =>
+      @ruler.precise = not @ruler.precise
+      preciseToggle.classList.toggle('active', @ruler.precise)
+    )
+
     # Add custom scale
     addBtn = document.getElementById('add-scale')
     addBtn.addEventListener('click', => @_addCustomScale())

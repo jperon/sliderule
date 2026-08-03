@@ -14,9 +14,13 @@ html(lang="en")
         .readout-title Cursor Readout
         #readout-values
       #controls
-        button#update-available.hidden(type="button") ⟳ Update
-        button#toggle-panel(type="button") ⚙ Scales
-        button#reset(type="button") ↺ Reset
+        .controls-row
+          button#update-available.hidden(type="button") ⟳ Update
+          button#toggle-panel(type="button") ⚙ Scales
+          button#reset(type="button") ↺ Reset
+        .controls-row
+          label.precise-label(for="precise-toggle") Precise
+          #precise-toggle.toggle-switch
       #panel.hidden
         .panel-header
           h2 Scale Configuration

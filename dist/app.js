@@ -176,7 +176,7 @@
     }
 
     _setupUI() {
-      var addBtn, addRingBtn, closeBtn, darkModeInput, exportBtn, importBtn, minAngleInput, minAngleVal, offCenterInput, panel, resetBtn, toggleBtn;
+      var addBtn, addRingBtn, closeBtn, darkModeInput, exportBtn, importBtn, minAngleInput, minAngleVal, offCenterInput, panel, preciseToggle, resetBtn, toggleBtn;
       // Toggle panel
       toggleBtn = document.getElementById('toggle-panel');
       panel = document.getElementById('panel');
@@ -191,6 +191,14 @@
       resetBtn = document.getElementById('reset');
       resetBtn.addEventListener('click', () => {
         return this._reset();
+      });
+      // Precise mode toggle: slows ring/cursor rotation to 1/10 speed for
+      // finer control, especially useful on touchscreens.
+      preciseToggle = document.getElementById('precise-toggle');
+      this.ruler.precise = false;
+      preciseToggle.addEventListener('click', () => {
+        this.ruler.precise = !this.ruler.precise;
+        return preciseToggle.classList.toggle('active', this.ruler.precise);
       });
       // Add custom scale
       addBtn = document.getElementById('add-scale');
