@@ -157,7 +157,7 @@
     }
 
     _drawScale(scale, outerR, innerR, rotation, side, ringIndex = 0, hasBoth = false) {
-      var angle, angularOffset, approxLabelR, budget, ctx, diff, fontSize, isHalf, isOuter, j, label, labelAngle, labelFontSize, labelGap, labelHalfHeight, labelR, labelSlot, labelTotalAngle, lastLabelAngle, len, letterDiff, letterFontSize, letterMinAngle, level, lineWidth, lr, lx, ly, maxTickLen, minLabelAngle, r1, r2, ringWidth, scaleLabelOffset, screenAngle, showLabel, sizeFactor, tick, tickColor, tickDir, tickLen, tickRadius, ticks, totalAngle, x1, x2, y1, y2;
+      var angle, angularOffset, approxLabelR, budget, candidate, candidates, clear, clearCandidate, ctx, d, diff, fontSize, isHalf, isOuter, j, k, l, label, labelAngle, labelFontSize, labelGap, labelHalfHeight, labelOffset, labelR, labelSlot, labelTotalAngle, lastLabelAngle, len, len1, len2, len3, letterFontSize, letterMinAngle, level, lineWidth, lr, lx, ly, m, maxTickLen, minLabelAngle, norm, occupied, occupiedAngles, prevOccupied, r1, r2, ringWidth, scaleLabelOffset, showLabel, sizeFactor, spread, step, tick, tickColor, tickDir, tickLen, tickRadius, ticks, totalAngle, x1, x2, y1, y2;
       if (scale.error) {
         return;
       }
@@ -214,8 +214,66 @@
       // invisible against dark mode's true black. Use white for ticks and
       // numerals there instead.
       tickColor = this.darkMode ? '#fff' : scale.color;
+      // Numerals must never be hidden by the letter: find the nearest angle to
+      // the preferred slot where the letter doesn't overlap any numeral that
+      // will actually be drawn (rather than skip numerals near the letter).
+      occupiedAngles = [];
+      prevOccupied = null;
       for (j = 0, len = ticks.length; j < len; j++) {
         tick = ticks[j];
+        if ((tick.level || 1) !== 1) {
+          continue;
+        }
+        angle = scale.valueToAngle(tick.value);
+        if (angle == null) {
+          continue;
+        }
+        if (prevOccupied != null) {
+          diff = Math.abs(angle - prevOccupied) % 360;
+          if (diff > 180) {
+            diff = 360 - diff;
+          }
+          if (diff < minLabelAngle) {
+            continue;
+          }
+        }
+        prevOccupied = angle;
+        occupiedAngles.push(((angle + rotation) % 360 + 360) % 360);
+      }
+      labelOffset = scaleLabelOffset;
+      step = 3;
+      spread = 0;
+      while (spread <= 60) {
+        candidates = spread === 0 ? [scaleLabelOffset] : [scaleLabelOffset + spread, scaleLabelOffset - spread];
+        clearCandidate = null;
+        for (k = 0, len1 = candidates.length; k < len1; k++) {
+          candidate = candidates[k];
+          norm = ((candidate % 360) + 360) % 360;
+          clear = true;
+          for (l = 0, len2 = occupiedAngles.length; l < len2; l++) {
+            occupied = occupiedAngles[l];
+            d = Math.abs(norm - occupied) % 360;
+            if (d > 180) {
+              d = 360 - d;
+            }
+            if (d < letterMinAngle) {
+              clear = false;
+              break;
+            }
+          }
+          if (clear) {
+            clearCandidate = norm;
+            break;
+          }
+        }
+        if (clearCandidate != null) {
+          labelOffset = clearCandidate;
+          break;
+        }
+        spread += step;
+      }
+      for (m = 0, len3 = ticks.length; m < len3; m++) {
+        tick = ticks[m];
         angle = scale.valueToAngle(tick.value);
         if (angle == null) {
           continue;
@@ -248,17 +306,6 @@
               diff = 360 - diff;
             }
             showLabel = diff >= minLabelAngle;
-          }
-          // Keep numerals clear of the scale letter's reserved slot. The
-          // letter stays fixed on screen while numerals rotate with the ring,
-          // so compare screen-space angles (numeral: angle + rotation).
-          if (showLabel) {
-            screenAngle = ((angle + rotation) % 360 + 360) % 360;
-            letterDiff = Math.abs(screenAngle - scaleLabelOffset) % 360;
-            if (letterDiff > 180) {
-              letterDiff = 360 - letterDiff;
-            }
-            showLabel = letterDiff >= letterMinAngle;
           }
           if (showLabel) {
             lastLabelAngle = angle;
@@ -304,7 +351,7 @@
       // scale letters on the same ring never overlap. The letter stays fixed
       // on screen (independent of rotation) so it doesn't wander as the user
       // turns a rotatable ring.
-      labelAngle = (scaleLabelOffset - 90) * Math.PI / 180;
+      labelAngle = (labelOffset - 90) * Math.PI / 180;
       lr = approxLabelR;
       lx = this.cx + lr * Math.cos(labelAngle);
       ly = this.cy + lr * Math.sin(labelAngle);
