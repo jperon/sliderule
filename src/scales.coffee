@@ -214,14 +214,14 @@ class @Scale
     formula: 'Math.log10(x) / 2'
     range: [1, 100]
     color: '#444'
-    side: 'outer'
+    side: 'inner'
     builtin: true
   new Scale
     label: 'B'
     formula: 'Math.log10(x) / 2'
     range: [1, 100]
     color: '#444'
-    side: 'inner'
+    side: 'outer'
     builtin: true
   new Scale
     label: 'K'

@@ -1,4 +1,53 @@
-# ruler.coffee — Canvas rendering + pointer interaction for circular slide rule
+# ruler.coffee — Canvas rendering + pointer interaction for circular and flat slide rules
+
+# Canvas color palette for the current display mode. True black background
+# in dark mode (not dark gray) since this is meant for OLED screens, where
+# black pixels are actually off. Shared by CircularRuler and FlatRuler.
+themeFor = (darkMode) ->
+  if darkMode
+    {bg: '#000', bgBorder: '#555', ringBorder: '#444', ringShade: 'rgba(255,255,255,0.04)'}
+  else
+    {bg: '#fff', bgBorder: '#999', ringBorder: '#bbb', ringShade: 'rgba(0,0,0,0.02)'}
+
+# FlatRuler shows a bit more than one full decade at zero rotation (e.g.
+# ~0.9-11 for a 1-10 scale) rather than cutting the pattern off flush with
+# the screen edges, since a tick landing exactly on the edge is hard to
+# read. Expressed as a fraction of one decade's width, padded on each side.
+FLAT_MARGIN_FRACTION = 0.045
+
+# Minimum pixel gap between adjacent minor ticks in FlatRuler. Below this,
+# thin out subdivisions (same mechanism the circular ruler already uses —
+# generateTicks(minAngle) — just with minAngle raised so it stays
+# meaningful when a decade's pixel width is small) rather than keep drawing
+# ticks too close together to tell apart. Less precise on narrow screens,
+# but legible, instead of stretching the band past the viewport.
+FLAT_MIN_TICK_PX = 3
+
+formatTickLabel = (value, scale) ->
+  if scale.formula.indexOf('sin') >= 0 or scale.formula.indexOf('tan') >= 0
+    if value < 1
+      value.toFixed(2) + '°'
+    else if value < 10
+      value.toFixed(1) + '°'
+    else
+      Math.round(value).toString() + '°'
+  else if scale.formula.indexOf('log10') >= 0 or scale.formula.indexOf('log(') >= 0
+    # Log scales: integers without trailing zeros
+    if value >= 1
+      Math.round(value).toString()
+    else
+      # Sub-1 values (e.g. sqrt scale): show with one decimal
+      value.toFixed(1)
+  else
+    # Linear and other scales: no non-significant trailing zeros
+    if value >= 100
+      Math.round(value).toString()
+    else if value >= 10
+      value.toFixed(0)
+    else if value >= 1
+      parseFloat(value.toFixed(1)).toString()
+    else
+      parseFloat(value.toFixed(2)).toString()
 
 class @CircularRuler
   constructor: (canvas, config) ->
@@ -39,12 +88,21 @@ class @CircularRuler
     @canvas.width = @width * @dpr
     @canvas.height = @height * @dpr
     @ctx.setTransform(@dpr, 0, 0, @dpr, 0, 0)
-    @cy = @height / 2
     if @offCenter
-      @cx = @width / 4
-      @outerRadius = Math.max(0, Math.min(@width * 0.75, @height / 2 - 8))
+      if @width >= @height
+        # Landscape: the controls/readout sit at the side, so shift the
+        # ruler toward the bottom quarter instead of the left quarter
+        # (which would be portrait's off-center direction).
+        @cx = @width / 2
+        @cy = @height * 3 / 4
+        @outerRadius = Math.max(0, Math.min(@height * 0.75, @width / 2 - 8))
+      else
+        @cx = @width / 4
+        @cy = @height / 2
+        @outerRadius = Math.max(0, Math.min(@width * 0.75, @height / 2 - 8))
     else
       @cx = @width / 2
+      @cy = @height / 2
       @outerRadius = Math.max(0, Math.min(@width, @height) / 2 - 8)
     nCircles = @config.length
     @ringWidth = @outerRadius / (nCircles * 1.5 + 1)
@@ -68,14 +126,7 @@ class @CircularRuler
     innerR = outerR - @ringWidth - extra
     {outer: outerR, inner: innerR}
 
-  # Canvas color palette for the current display mode. True black background
-  # in dark mode (not dark gray) since this is meant for OLED screens, where
-  # black pixels are actually off.
-  _theme: ->
-    if @darkMode
-      {bg: '#000', bgBorder: '#555', ringBorder: '#444', ringShade: 'rgba(255,255,255,0.04)'}
-    else
-      {bg: '#fff', bgBorder: '#999', ringBorder: '#bbb', ringShade: 'rgba(0,0,0,0.02)'}
+  _theme: -> themeFor(@darkMode)
 
   render: ->
     ctx = @ctx
@@ -133,7 +184,7 @@ class @CircularRuler
   _drawScale: (scale, outerR, innerR, rotation, side, ringIndex = 0, hasBoth = false) ->
     return if scale.error
     ctx = @ctx
-    ticks = scale.generateTicks(@minTickAngle or 1.5)
+    ticks = scale.generateTicks(@minTickAngle or 3)
     isOuter = (side is 'outer')
     tickRadius = if isOuter then outerR else innerR
     # Inner-edge scales (on the inner boundary of a ring) point outward.
@@ -314,31 +365,7 @@ class @CircularRuler
     ctx.fillText(scale.label, 0, 0)
     ctx.restore()
 
-  _formatTickLabel: (value, scale) ->
-    if scale.formula.indexOf('sin') >= 0 or scale.formula.indexOf('tan') >= 0
-      if value < 1
-        value.toFixed(2) + '°'
-      else if value < 10
-        value.toFixed(1) + '°'
-      else
-        Math.round(value).toString() + '°'
-    else if scale.formula.indexOf('log10') >= 0 or scale.formula.indexOf('log(') >= 0
-      # Log scales: integers without trailing zeros
-      if value >= 1
-        Math.round(value).toString()
-      else
-        # Sub-1 values (e.g. sqrt scale): show with one decimal
-        value.toFixed(1)
-    else
-      # Linear and other scales: no non-significant trailing zeros
-      if value >= 100
-        Math.round(value).toString()
-      else if value >= 10
-        value.toFixed(0)
-      else if value >= 1
-        parseFloat(value.toFixed(1)).toString()
-      else
-        parseFloat(value.toFixed(2)).toString()
+  _formatTickLabel: (value, scale) -> formatTickLabel(value, scale)
 
   _drawCursor: ->
     ctx = @ctx
@@ -479,6 +506,307 @@ class @CircularRuler
         continue unless scale? and scale.visible isnt false
         continue if scale.error
         # The cursor angle in the scale's reference frame
+        relAngle = ((@cursorAngle - circleRotation - (@globalRotation or 0)) % 360 + 360) % 360
+        value = scale.angleToValue(relAngle)
+        if value? and isFinite(value)
+          results.push {scale: scale, value: value}
+    results
+
+
+# FlatRuler — same data model and public interface as CircularRuler (config,
+# cursorAngle, globalRotation, darkMode, precise, minTickAngle, callbacks,
+# readAtCursor), but rendered as horizontal bands that slide left/right
+# instead of rings that rotate. A ring's `rotation` (degrees) becomes a
+# horizontal offset: 360° == one full pass across `bandWidth` pixels, so the
+# tick pattern tiles/repeats as a band is dragged, like a real slide rule
+# opened flat.
+class @FlatRuler
+  constructor: (canvas, config) ->
+    @canvas = canvas
+    @ctx = canvas.getContext('2d')
+    @config = config
+    @cursorAngle = 0
+    @globalRotation = 0
+    @dpr = window.devicePixelRatio or 1
+    @width = 0
+    @height = 0
+    @bandWidth = 0
+    @bandHeight = 0
+    @startY = 0
+    @dragging = null
+    @darkMode = false
+    @precise = false
+    @minTickAngle = 3
+    @onCursorMove = null
+    @onCircleRotate = null
+    @onGlobalRotate = null
+    @_bindEvents()
+    @resize()
+
+  resize: ->
+    @width = window.innerWidth
+    @height = window.innerHeight
+    if @width <= 0 or @height <= 0
+      requestAnimationFrame(=> @resize())
+      return
+    @canvas.style.width = @width + 'px'
+    @canvas.style.height = @height + 'px'
+    @canvas.width = @width * @dpr
+    @canvas.height = @height * @dpr
+    @ctx.setTransform(@dpr, 0, 0, @dpr, 0, 0)
+    # Zoom out slightly so one decade doesn't exactly fill the screen width
+    # (which would put a tick flush against each edge); see FLAT_MARGIN_FRACTION.
+    @bandWidth = @width / (1 + 2 * FLAT_MARGIN_FRACTION)
+    @marginPx = FLAT_MARGIN_FRACTION * @bandWidth
+    # On a narrow screen, one decade's pixel width can be too tight for its
+    # minor ticks; raise the angle threshold passed to generateTicks so it
+    # thins out subdivisions accordingly (see FLAT_MIN_TICK_PX).
+    @effectiveMinTickAngle = Math.max(@minTickAngle or 3, FLAT_MIN_TICK_PX * 360 / @bandWidth)
+    nBands = @config.length
+    # Cap band height: unlike the circular layout (naturally bounded by
+    # outerRadius), a tall/narrow viewport would otherwise stretch bands
+    # across the whole screen, leaving mostly empty space around ticks
+    # that are deliberately kept short and legible.
+    @bandHeight = Math.min(@height / (nBands * 1.5 + 1), 110)
+    @startY = (@height - nBands * @bandHeight) / 2
+    @render()
+
+  bandYRange: (index) ->
+    top = @startY + index * @bandHeight
+    {top: top, bottom: top + @bandHeight}
+
+  _theme: -> themeFor(@darkMode)
+
+  render: ->
+    ctx = @ctx
+    theme = @_theme()
+    ctx.clearRect(0, 0, @width, @height)
+    ctx.fillStyle = theme.bg
+    ctx.fillRect(0, 0, @width, @height)
+    for band, i in @config
+      @_drawBand(i, band)
+    @_drawCursor()
+
+  _drawBand: (index, band) ->
+    ctx = @ctx
+    theme = @_theme()
+    {top, bottom} = @bandYRange(index)
+    rotation = (band.rotation or 0) + (@globalRotation or 0)
+
+    if band.rotatable
+      ctx.fillStyle = theme.ringShade
+      ctx.fillRect(0, top, @width, bottom - top)
+    else
+      # Fixed band: draw a small grip at the left edge as a hint that
+      # dragging anywhere on it moves every band together (global offset),
+      # mirroring the circular ruler's empty center-hub drag.
+      ctx.fillStyle = theme.ringBorder
+      gripY = (top + bottom) / 2
+      for gx in [6, 12, 18]
+        ctx.beginPath()
+        ctx.arc(gx, gripY, 1.5, 0, 2 * Math.PI)
+        ctx.fill()
+
+    ctx.strokeStyle = theme.ringBorder
+    ctx.lineWidth = 1
+    ctx.beginPath()
+    ctx.moveTo(0, top)
+    ctx.lineTo(@width, top)
+    ctx.stroke()
+    ctx.beginPath()
+    ctx.moveTo(0, bottom)
+    ctx.lineTo(@width, bottom)
+    ctx.stroke()
+
+    hasBoth = band.outer? and band.outer.visible isnt false and band.inner? and band.inner.visible isnt false
+    for side in ['outer', 'inner']
+      scale = band[side]
+      continue unless scale? and scale.visible isnt false
+      @_drawScaleBand(scale, top, bottom, rotation, side, hasBoth)
+
+  _drawScaleBand: (scale, top, bottom, rotation, side, hasBoth) ->
+    return if scale.error
+    ctx = @ctx
+    ticks = scale.generateTicks(@effectiveMinTickAngle or @minTickAngle or 3)
+    isOuter = (side is 'outer')
+    # Outer-edge scales sit on the band's top border and point down into it;
+    # inner-edge scales sit on the bottom border and point up — so, like the
+    # circular ruler, two adjacent bands' scales face each other.
+    baseline = if isOuter then top else bottom
+    tickDir = if isOuter then 1 else -1
+    bandHeight = bottom - top
+    budget = if hasBoth then bandHeight / 2 else bandHeight
+    fontSize = Math.max(9, Math.min(20, budget * (if hasBoth then 0.5 else 0.3)))
+    maxTickLen = Math.max(6, Math.min(18, budget - fontSize - 4))
+    tickColor = if @darkMode then '#fff' else scale.color
+
+    # Tile the tick pattern across the visible width so it reads as an
+    # "infinite" ruler as the band is dragged past either edge.
+    repeats = Math.ceil(@width / @bandWidth) + 2
+
+    # Collect every (tick, tile) instance first instead of drawing inline,
+    # so labels can be filtered for collisions in actual left-to-right
+    # screen order afterward — the tick/tile loop order doesn't produce
+    # monotonic x positions on its own.
+    instances = []
+    for tick in ticks
+      angle = scale.valueToAngle(tick.value)
+      continue unless angle?
+      phase = ((angle + rotation) % 360 + 360) % 360 / 360 * @bandWidth
+      level = tick.level or 1
+      isHalf = Math.abs((tick.value % 1) - 0.5) < 0.01
+      if level is 1
+        tickLen = maxTickLen
+        lineWidth = 2.5
+        showLabel = true
+      else if level is 2
+        tickLen = if isHalf then maxTickLen * 0.88 else maxTickLen * 0.65
+        lineWidth = if isHalf then 2.0 else 1.2
+        showLabel = false
+      else
+        tickLen = maxTickLen * 0.4
+        lineWidth = 0.8
+        showLabel = false
+
+      for k in [-1..repeats]
+        x = phase + k * @bandWidth + @marginPx
+        continue if x < -maxTickLen or x > @width + maxTickLen
+        instances.push {x, tickLen, lineWidth, isHalf, showLabel, value: tick.value}
+
+    instances.sort (a, b) -> a.x - b.x
+
+    ctx.font = 'bold ' + fontSize + 'px sans-serif'
+    ctx.textAlign = 'center'
+    ctx.textBaseline = if isOuter then 'top' else 'bottom'
+
+    # Labels must never collide: skip one that is too close to the last
+    # label actually drawn (its tick is still drawn either way), mirroring
+    # the circular ruler's own label-collision handling.
+    lastLabelRight = -Infinity
+    for inst in instances
+      ctx.strokeStyle = if inst.isHalf then '#d00' else tickColor
+      ctx.lineWidth = inst.lineWidth
+      ctx.beginPath()
+      ctx.moveTo(inst.x, baseline)
+      ctx.lineTo(inst.x, baseline + tickDir * inst.tickLen)
+      ctx.stroke()
+      continue unless inst.showLabel
+      label = formatTickLabel(inst.value, scale)
+      labelWidth = ctx.measureText(label).width
+      labelLeft = inst.x - labelWidth / 2
+      continue if labelLeft < lastLabelRight + 2
+      ctx.fillStyle = tickColor
+      ctx.fillText(label, inst.x, baseline + tickDir * (inst.tickLen + 2))
+      lastLabelRight = inst.x + labelWidth / 2
+
+    # Scale letter badge: fixed on screen near the left edge, independent of
+    # rotation (mirrors the circular ruler's screen-fixed scale label).
+    ctx.save()
+    ctx.fillStyle = 'rgba(40, 160, 40, 0.5)'
+    ctx.font = 'bold ' + fontSize + 'px sans-serif'
+    ctx.textAlign = 'left'
+    ctx.textBaseline = if isOuter then 'top' else 'bottom'
+    ctx.fillText(scale.label, 24, baseline + tickDir * 2)
+    ctx.restore()
+
+  _drawCursor: ->
+    ctx = @ctx
+    x = ((@cursorAngle % 360) + 360) % 360 / 360 * @bandWidth + @marginPx
+    ctx.beginPath()
+    ctx.moveTo(x, 0)
+    ctx.lineTo(x, @height)
+    ctx.strokeStyle = '#ff4444'
+    ctx.lineWidth = 2
+    ctx.stroke()
+    ctx.beginPath()
+    ctx.arc(x, @height - 6, 4, 0, 2 * Math.PI)
+    ctx.fillStyle = '#ff4444'
+    ctx.fill()
+
+  # --- Pointer interaction ---
+
+  _bindEvents: ->
+    @canvas.addEventListener('pointerdown', (e) => @_onDown(e))
+    @canvas.addEventListener('pointermove', (e) => @_onMove(e))
+    @canvas.addEventListener('pointerup', (e) => @_onUp(e))
+    @canvas.addEventListener('pointercancel', (e) => @_onUp(e))
+
+  _pointerPos: (e) ->
+    rect = @canvas.getBoundingClientRect()
+    {x: e.clientX - rect.left, y: e.clientY - rect.top}
+
+  _onDown: (e) ->
+    # Ignore a second simultaneous touch, same as the circular ruler.
+    return if @dragging?
+    e.preventDefault()
+    @canvas.setPointerCapture(e.pointerId)
+    {x, y} = @_pointerPos(e)
+
+    for band, i in @config
+      {top, bottom} = @bandYRange(i)
+      continue unless y >= top and y <= bottom
+      if band.rotatable
+        @dragging = {
+          type: 'circle'
+          pointerId: e.pointerId
+          index: i
+          startX: x
+          startRotation: band.rotation or 0
+        }
+      else
+        # Fixed band: drag it to move every band together.
+        @dragging = {
+          type: 'global'
+          pointerId: e.pointerId
+          startX: x
+          startRotation: @globalRotation or 0
+        }
+      return
+
+    # Outside any band (e.g. above/below the stack): drag the cursor.
+    @dragging = {type: 'cursor', pointerId: e.pointerId, startX: x, startRotation: @cursorAngle}
+    @cursorAngle = ((x - @marginPx) / @bandWidth * 360 % 360 + 360) % 360
+    @render()
+    @onCursorMove?(@cursorAngle)
+
+  _onMove: (e) ->
+    return unless @dragging?.pointerId is e.pointerId
+    e.preventDefault()
+    {x} = @_pointerPos(e)
+    # In precise mode, move at a tenth of the finger's actual movement, same
+    # as the circular ruler.
+    speed = if @precise then 0.1 else 1
+    degDelta = (x - @dragging.startX) / @bandWidth * 360 * speed
+
+    if @dragging.type is 'cursor'
+      @cursorAngle = ((@dragging.startRotation + degDelta) % 360 + 360) % 360
+      @render()
+      @onCursorMove?(@cursorAngle)
+    else if @dragging.type is 'circle'
+      band = @config[@dragging.index]
+      band.rotation = ((@dragging.startRotation + degDelta) % 360 + 360) % 360
+      @render()
+      @onCircleRotate?(@dragging.index, band.rotation)
+    else if @dragging.type is 'global'
+      @globalRotation = ((@dragging.startRotation + degDelta) % 360 + 360) % 360
+      @render()
+      @onGlobalRotate?(@globalRotation)
+
+  _onUp: (e) ->
+    return unless @dragging?.pointerId is e.pointerId
+    @dragging = null
+
+  # Read values at cursor position for all visible scales — identical logic
+  # to CircularRuler.readAtCursor, since both share the same degrees-based
+  # data model.
+  readAtCursor: ->
+    results = []
+    for circle, i in @config
+      circleRotation = circle.rotation or 0
+      for side in ['outer', 'inner']
+        scale = circle[side]
+        continue unless scale? and scale.visible isnt false
+        continue if scale.error
         relAngle = ((@cursorAngle - circleRotation - (@globalRotation or 0)) % 360 + 360) % 360
         value = scale.angleToValue(relAngle)
         if value? and isFinite(value)

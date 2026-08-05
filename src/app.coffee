@@ -2,6 +2,12 @@
 
 STORAGE_KEY = 'slide-rule-settings'
 
+# D/C and A/B are conventionally paired across the inner/outer (circular) —
+# equivalently top/bottom-facing (flat) — divide: D and A face outward, C
+# and B face inward. Picking one for the wrong side means the user actually
+# wants its counterpart there.
+SIDE_COUNTERPART = {D: 'C', C: 'D', A: 'B', B: 'A'}
+
 class @App
   constructor: ->
     @canvas = document.getElementById('ruler')
@@ -9,14 +15,9 @@ class @App
     @config = @_defaultConfig()
     @editingScale = null
     @_loadState()
-    @ruler = new CircularRuler(@canvas, @config)
-    @ruler.onCursorMove = => @_updateReadout()
-    @ruler.onCircleRotate = =>
-      @_updateReadout()
-      @_saveState()
-    @ruler.onGlobalRotate = =>
-      @_updateReadout()
-      @_saveState()
+    RulerClass = if @flatMode then FlatRuler else CircularRuler
+    @ruler = new RulerClass(@canvas, @config)
+    @_attachRuler(@ruler)
     @_setupUI()
     @_renderPanel()
     @ruler.resize()
@@ -31,6 +32,18 @@ class @App
       @ruler.resize() if document.visibilityState is 'visible'
     )
     window.addEventListener('pageshow', => @ruler.resize())
+
+  # Wire a (re)created ruler instance's callbacks. Shared by the initial
+  # construction and by flat/circular mode switching, so both paths stay
+  # in sync instead of duplicating this wiring.
+  _attachRuler: (ruler) ->
+    ruler.onCursorMove = => @_updateReadout()
+    ruler.onCircleRotate = =>
+      @_updateReadout()
+      @_saveState()
+    ruler.onGlobalRotate = =>
+      @_updateReadout()
+      @_saveState()
 
   _loadState: ->
     try
@@ -78,6 +91,10 @@ class @App
     if data.darkMode?
       @darkMode = data.darkMode
 
+    # Restore flatMode
+    if data.flatMode?
+      @flatMode = data.flatMode
+
   # Default ring configuration
   # Each ring: {inner: Scale|null, outer: Scale|null, rotatable: bool, rotation: 0}
   _defaultConfig: ->
@@ -102,10 +119,11 @@ class @App
           rotatable: ring.rotatable
           rotation: ring.rotation
         customScales: (s.toJSON() for s in @allScales when not s.builtin)
-        minTickAngle: @ruler.minTickAngle or 1.5
+        minTickAngle: @ruler.minTickAngle or 3
         offCenter: @ruler.offCenter or false
         globalRotation: @ruler.globalRotation or 0
         darkMode: @ruler.darkMode or false
+        flatMode: @flatMode or false
       localStorage.setItem(STORAGE_KEY, JSON.stringify(data))
     catch e
       console.warn('Failed to save settings:', e)
@@ -158,9 +176,10 @@ class @App
     offCenterInput = document.getElementById('off-center')
     if @offCenter?
       @ruler.offCenter = @offCenter
-      offCenterInput.checked = @offCenter
-    offCenterInput.addEventListener('change', (e) =>
-      @ruler.offCenter = e.target.checked
+    offCenterInput.classList.toggle('active', @ruler.offCenter)
+    offCenterInput.addEventListener('click', =>
+      @ruler.offCenter = not @ruler.offCenter
+      offCenterInput.classList.toggle('active', @ruler.offCenter)
       @ruler.resize()
       @_saveState()
     )
@@ -171,12 +190,37 @@ class @App
     darkModeInput = document.getElementById('dark-mode')
     if @darkMode?
       @ruler.darkMode = @darkMode
-      darkModeInput.checked = @darkMode
+    darkModeInput.classList.toggle('active', @ruler.darkMode)
     document.body.classList.toggle('dark', @ruler.darkMode)
-    darkModeInput.addEventListener('change', (e) =>
-      @ruler.darkMode = e.target.checked
-      document.body.classList.toggle('dark', e.target.checked)
+    darkModeInput.addEventListener('click', =>
+      @ruler.darkMode = not @ruler.darkMode
+      darkModeInput.classList.toggle('active', @ruler.darkMode)
+      document.body.classList.toggle('dark', @ruler.darkMode)
       @ruler.render()
+      @_saveState()
+    )
+
+    # Flat ruled mode toggle: swaps the whole renderer (CircularRuler <->
+    # FlatRuler) rather than a rendering flag, since the two share only the
+    # data model (config/cursorAngle/globalRotation), not the drawing or
+    # pointer-interaction math.
+    flatModeInput = document.getElementById('flat-mode')
+    flatModeInput.classList.toggle('active', @flatMode or false)
+    flatModeInput.addEventListener('click', =>
+      @flatMode = not @flatMode
+      flatModeInput.classList.toggle('active', @flatMode)
+      oldRuler = @ruler
+      RulerClass = if @flatMode then FlatRuler else CircularRuler
+      @ruler = new RulerClass(@canvas, @config)
+      @ruler.cursorAngle = oldRuler.cursorAngle
+      @ruler.globalRotation = oldRuler.globalRotation
+      @ruler.darkMode = oldRuler.darkMode
+      @ruler.minTickAngle = oldRuler.minTickAngle
+      @ruler.precise = oldRuler.precise
+      @ruler.offCenter = oldRuler.offCenter if oldRuler.offCenter?
+      @_attachRuler(@ruler)
+      @ruler.resize()
+      @_updateReadout()
       @_saveState()
     )
 
@@ -288,6 +332,10 @@ class @App
 
   _setRingScale: (ringIndex, side, label) ->
     scale = @_scaleByLabel(label)
+    if scale? and scale.side and scale.side isnt side
+      swapLabel = SIDE_COUNTERPART[scale.label]
+      swapScale = if swapLabel then @_scaleByLabel(swapLabel) else null
+      scale = swapScale if swapScale?
     @config[ringIndex][side] = scale or null
     @_refresh()
 

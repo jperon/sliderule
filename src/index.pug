@@ -33,13 +33,17 @@ html(lang="en")
           h3 Display
           .display-controls
             label(for="min-tick-angle") Min tick angle (°)
-            input#min-tick-angle(type="range" min="0.5" max="5" step="0.1" value="1.5")
-            span#min-tick-angle-val 1.5
+            input#min-tick-angle(type="range" min="0.5" max="5" step="0.1" value="3")
+            span#min-tick-angle-val 3
           .display-controls
-            label(for="off-center") Off-center
-            input#off-center(type="checkbox")
-            label(for="dark-mode") Dark mode
-            input#dark-mode(type="checkbox")
+            label Off-center
+            #off-center.toggle-switch
+          .display-controls
+            label Dark mode
+            #dark-mode.toggle-switch
+          .display-controls
+            label Flat ruled
+            #flat-mode.toggle-switch
         .panel-section
           h3 Custom Scales
           #scale-editor
@@ -59,6 +63,6 @@ html(lang="en")
             button#export-scales(type="button") Export JSON
             button#import-scales(type="button") Import JSON
           textarea#io-textarea(placeholder="Paste scale JSON here..." rows="4")
-    script(src="scales.js?v=50")
-    script(src="ruler.js?v=50")
-    script(src="app.js?v=50")
+    script(src="scales.js?v=58")
+    script(src="ruler.js?v=58")
+    script(src="app.js?v=58")
