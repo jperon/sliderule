@@ -73,6 +73,7 @@ class @App
           outer: if ring.outer then byLabel[ring.outer] or null else null
           rotatable: ring.rotatable or false
           rotation: ring.rotation or 0
+          group: ring.group or null
       @config = newConfig if newConfig.length > 0
 
     # Restore minTickAngle
@@ -96,11 +97,11 @@ class @App
       @flatMode = data.flatMode
 
   # Default ring configuration
-  # Each ring: {inner: Scale|null, outer: Scale|null, rotatable: bool, rotation: 0}
+  # Each ring: {inner: Scale|null, outer: Scale|null, rotatable: bool, rotation: 0, group: null|'A'..'D'}
   _defaultConfig: ->
     [
-      { inner: @_scaleByLabel('C'), outer: null, rotatable: true, rotation: 0 }
-      { inner: null, outer: @_scaleByLabel('D'), rotatable: false, rotation: 0 }
+      { inner: @_scaleByLabel('C'), outer: null, rotatable: true, rotation: 0, group: null }
+      { inner: null, outer: @_scaleByLabel('D'), rotatable: false, rotation: 0, group: null }
     ]
 
   # Re-render canvas, panel and readout, then persist state
@@ -118,6 +119,7 @@ class @App
           outer: if ring.outer then ring.outer.label else null
           rotatable: ring.rotatable
           rotation: ring.rotation
+          group: ring.group or null
         customScales: (s.toJSON() for s in @allScales when not s.builtin)
         minTickAngle: @ruler.minTickAngle or 3
         offCenter: @ruler.offCenter or false
@@ -323,7 +325,7 @@ class @App
     @_refresh()
 
   _addRing: ->
-    @config.unshift({inner: null, outer: null, rotatable: false, rotation: 0})
+    @config.unshift({inner: null, outer: null, rotatable: false, rotation: 0, group: null})
     @_refresh(true)
 
   _removeRing: (index) ->
@@ -346,7 +348,24 @@ class @App
 
   _toggleRingRotatable: (index) ->
     ring = @config[index]
-    ring.rotatable = not ring.rotatable
+    value = not ring.rotatable
+    ring.rotatable = value
+    # Grouped rings are fixed/mobile together: the whole group follows.
+    if ring.group?
+      for other in @config when other.group is ring.group
+        other.rotatable = value
+    @ruler.render()
+    @_renderPanel()
+    @_saveState()
+
+  _setRingGroup: (index, group) ->
+    ring = @config[index]
+    ring.group = group or null
+    # Joining a non-empty group adopts its members' fixed/mobile state.
+    if ring.group?
+      for other, j in @config when j isnt index and other.group is ring.group
+        ring.rotatable = other.rotatable
+        break
     @ruler.render()
     @_renderPanel()
     @_saveState()
@@ -407,6 +426,18 @@ class @App
       controls = document.createElement('div')
       controls.className = 'circle-item-controls'
 
+      groupSelect = document.createElement('select')
+      groupSelect.className = 'ring-group-select'
+      groupSelect.dataset.ringIndex = i.toString()
+      groupSelect.title = 'Link this ring to a group'
+      for group in [{value: '', label: '—'}, {value: 'A', label: 'Group A'}, {value: 'B', label: 'Group B'}, {value: 'C', label: 'Group C'}, {value: 'D', label: 'Group D'}]
+        opt = document.createElement('option')
+        opt.value = group.value
+        opt.textContent = group.label
+        opt.selected = true if (ring.group or '') is group.value
+        groupSelect.appendChild(opt)
+      groupSelect.addEventListener('change', (e) => @_setRingGroup(parseInt(e.target.dataset.ringIndex), e.target.value))
+
       toggle = document.createElement('div')
       toggle.className = 'toggle-switch' + (if ring.rotatable then ' active' else '')
       toggle.dataset.ringIndex = i.toString()
@@ -419,6 +450,7 @@ class @App
       removeBtn.dataset.ringIndex = i.toString()
       removeBtn.addEventListener('click', (e) => @_removeRing(parseInt(e.currentTarget.dataset.ringIndex)))
 
+      controls.appendChild(groupSelect)
       controls.appendChild(toggle)
       controls.appendChild(removeBtn)
       header.appendChild(title)
