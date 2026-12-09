@@ -23,6 +23,14 @@ FLAT_MARGIN_FRACTION = 0.045
 # but legible, instead of stretching the band past the viewport.
 FLAT_MIN_TICK_PX = 3
 
+# Indices of the rings/bands that move together with `index`: itself plus
+# every other member of the same non-null group. An ungrouped ring only
+# ever moves alone.
+linkedIndices = (config, index) ->
+  group = config[index]?.group
+  return [index] unless group?
+  (i for ring, i in config when ring.group is group)
+
 formatTickLabel = (value, scale) ->
   if scale.formula.indexOf('sin') >= 0 or scale.formula.indexOf('tan') >= 0
     if value < 1
@@ -423,12 +431,15 @@ class @CircularRuler
     for circle, i in @config
       {outer, inner} = @circleRadii(i)
       if radius >= inner and radius <= outer and circle.rotatable
+        startRotations = {}
+        for j in linkedIndices(@config, i)
+          startRotations[j] = @config[j].rotation or 0
         @dragging = {
           type: 'circle'
           pointerId: e.pointerId
           index: i
           startAngle: angle
-          startRotation: circle.rotation or 0
+          startRotations: startRotations
         }
         return
 
@@ -478,10 +489,13 @@ class @CircularRuler
         delta -= 360
       while delta < -180
         delta += 360
-      circle = @config[@dragging.index]
-      circle.rotation = (@dragging.startRotation + delta * speed + 360) % 360
+      for own key, startRotation of @dragging.startRotations
+        i = parseInt(key)
+        @config[i].rotation = (startRotation + delta * speed + 360) % 360
       @render()
-      @onCircleRotate?(@dragging.index, circle.rotation)
+      for own key of @dragging.startRotations
+        i = parseInt(key)
+        @onCircleRotate?(i, @config[i].rotation)
     else if @dragging.type is 'global'
       delta = angle - @dragging.startAngle
       while delta > 180
@@ -746,12 +760,15 @@ class @FlatRuler
       {top, bottom} = @bandYRange(i)
       continue unless y >= top and y <= bottom
       if band.rotatable
+        startRotations = {}
+        for j in linkedIndices(@config, i)
+          startRotations[j] = @config[j].rotation or 0
         @dragging = {
           type: 'circle'
           pointerId: e.pointerId
           index: i
           startX: x
-          startRotation: band.rotation or 0
+          startRotations: startRotations
         }
       else
         # Fixed band: drag it to move every band together.
@@ -783,10 +800,13 @@ class @FlatRuler
       @render()
       @onCursorMove?(@cursorAngle)
     else if @dragging.type is 'circle'
-      band = @config[@dragging.index]
-      band.rotation = ((@dragging.startRotation + degDelta) % 360 + 360) % 360
+      for own key, startRotation of @dragging.startRotations
+        i = parseInt(key)
+        @config[i].rotation = ((startRotation + degDelta) % 360 + 360) % 360
       @render()
-      @onCircleRotate?(@dragging.index, band.rotation)
+      for own key of @dragging.startRotations
+        i = parseInt(key)
+        @onCircleRotate?(i, @config[i].rotation)
     else if @dragging.type is 'global'
       @globalRotation = ((@dragging.startRotation + degDelta) % 360 + 360) % 360
       @render()
