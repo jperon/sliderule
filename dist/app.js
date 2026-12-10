@@ -64,7 +64,7 @@
     }
 
     _loadState() {
-      var byLabel, data, def, e, j, k, l, len, len1, len2, newConfig, raw, ref, ref1, ref2, ring, s, scale;
+      var byLabel, data, def, e, k, l, len, len1, len2, m, newConfig, raw, ref, ref1, ref2, ring, s, scale;
       try {
         raw = localStorage.getItem(STORAGE_KEY);
         if (!raw) {
@@ -79,8 +79,8 @@
       // Restore custom scales
       if (data.customScales) {
         ref = data.customScales;
-        for (j = 0, len = ref.length; j < len; j++) {
-          def = ref[j];
+        for (k = 0, len = ref.length; k < len; k++) {
+          def = ref[k];
           scale = new Scale(def);
           if (!scale.error) {
             this.allScales.push(scale);
@@ -91,19 +91,20 @@
       if (data.rings) {
         byLabel = {};
         ref1 = this.allScales;
-        for (k = 0, len1 = ref1.length; k < len1; k++) {
-          s = ref1[k];
+        for (l = 0, len1 = ref1.length; l < len1; l++) {
+          s = ref1[l];
           byLabel[s.label] = s;
         }
         newConfig = [];
         ref2 = data.rings;
-        for (l = 0, len2 = ref2.length; l < len2; l++) {
-          ring = ref2[l];
+        for (m = 0, len2 = ref2.length; m < len2; m++) {
+          ring = ref2[m];
           newConfig.push({
             inner: ring.inner ? byLabel[ring.inner] || null : null,
             outer: ring.outer ? byLabel[ring.outer] || null : null,
             rotatable: ring.rotatable || false,
-            rotation: ring.rotation || 0
+            rotation: ring.rotation || 0,
+            group: ring.group || null
           });
         }
         if (newConfig.length > 0) {
@@ -133,20 +134,22 @@
     }
 
     // Default ring configuration
-    // Each ring: {inner: Scale|null, outer: Scale|null, rotatable: bool, rotation: 0}
+    // Each ring: {inner: Scale|null, outer: Scale|null, rotatable: bool, rotation: 0, group: null|'A'..'D'}
     _defaultConfig() {
       return [
         {
           inner: this._scaleByLabel('C'),
           outer: null,
           rotatable: true,
-          rotation: 0
+          rotation: 0,
+          group: null
         },
         {
           inner: null,
           outer: this._scaleByLabel('D'),
           rotatable: false,
-          rotation: 0
+          rotation: 0,
+          group: null
         }
       ];
     }
@@ -172,15 +175,16 @@
               inner: ring.inner ? ring.inner.label : null,
               outer: ring.outer ? ring.outer.label : null,
               rotatable: ring.rotatable,
-              rotation: ring.rotation
+              rotation: ring.rotation,
+              group: ring.group || null
             };
           }),
           customScales: (function() {
-            var j, len, ref, results1;
+            var k, len, ref, results1;
             ref = this.allScales;
             results1 = [];
-            for (j = 0, len = ref.length; j < len; j++) {
-              s = ref[j];
+            for (k = 0, len = ref.length; k < len; k++) {
+              s = ref[k];
               if (!s.builtin) {
                 results1.push(s.toJSON());
               }
@@ -405,7 +409,7 @@
     }
 
     _deleteScale(index) {
-      var j, len, ref, ring, scale;
+      var k, len, ref, ring, scale;
       scale = this.allScales[index];
       if (scale.builtin) {
         return;
@@ -416,8 +420,8 @@
       this.allScales.splice(index, 1);
       ref = this.config;
       // Remove from all rings
-      for (j = 0, len = ref.length; j < len; j++) {
-        ring = ref[j];
+      for (k = 0, len = ref.length; k < len; k++) {
+        ring = ref[k];
         if (ring.inner === scale) {
           ring.inner = null;
         }
@@ -433,7 +437,8 @@
         inner: null,
         outer: null,
         rotatable: false,
-        rotation: 0
+        rotation: 0,
+        group: null
       });
       return this._refresh(true);
     }
@@ -458,10 +463,10 @@
     }
 
     _scaleByLabel(label) {
-      var j, len, ref, s;
+      var k, len, ref, s;
       ref = this.allScales;
-      for (j = 0, len = ref.length; j < len; j++) {
-        s = ref[j];
+      for (k = 0, len = ref.length; k < len; k++) {
+        s = ref[k];
         if (s.label === label) {
           return s;
         }
@@ -470,9 +475,41 @@
     }
 
     _toggleRingRotatable(index) {
-      var ring;
+      var k, len, other, ref, ring, value;
       ring = this.config[index];
-      ring.rotatable = !ring.rotatable;
+      value = !ring.rotatable;
+      ring.rotatable = value;
+      // Grouped rings are fixed/mobile together: the whole group follows.
+      if (ring.group != null) {
+        ref = this.config;
+        for (k = 0, len = ref.length; k < len; k++) {
+          other = ref[k];
+          if (other.group === ring.group) {
+            other.rotatable = value;
+          }
+        }
+      }
+      this.ruler.render();
+      this._renderPanel();
+      return this._saveState();
+    }
+
+    _setRingGroup(index, group) {
+      var j, k, len, other, ref, ring;
+      ring = this.config[index];
+      ring.group = group || null;
+      // Joining a non-empty group adopts its members' fixed/mobile state.
+      if (ring.group != null) {
+        ref = this.config;
+        for (j = k = 0, len = ref.length; k < len; j = ++k) {
+          other = ref[j];
+          if (!(j !== index && other.group === ring.group)) {
+            continue;
+          }
+          ring.rotatable = other.rotatable;
+          break;
+        }
+      }
       this.ruler.render();
       this._renderPanel();
       return this._saveState();
@@ -488,7 +525,7 @@
     }
 
     _importScales() {
-      var builtins, data, def, e, imported, j, len, s, scale, textarea;
+      var builtins, data, def, e, imported, k, len, s, scale, textarea;
       textarea = document.getElementById('io-textarea');
       try {
         data = JSON.parse(textarea.value);
@@ -502,8 +539,8 @@
         return;
       }
       imported = [];
-      for (j = 0, len = data.length; j < len; j++) {
-        def = data[j];
+      for (k = 0, len = data.length; k < len; k++) {
+        def = data[k];
         scale = new Scale(def);
         if (scale.error) {
           alert('Scale "' + (def.label || '?') + '" error: ' + scale.error);
@@ -517,11 +554,11 @@
       }
       // Keep built-ins and replace custom scales with the imported set
       builtins = (function() {
-        var k, len1, ref, results1;
+        var l, len1, ref, results1;
         ref = this.allScales;
         results1 = [];
-        for (k = 0, len1 = ref.length; k < len1; k++) {
-          s = ref[k];
+        for (l = 0, len1 = ref.length; l < len1; l++) {
+          s = ref[l];
           if (s.builtin) {
             results1.push(s);
           }
@@ -538,12 +575,12 @@
     }
 
     _renderRingList() {
-      var container, controls, current, dot, header, i, item, j, k, l, len, len1, len2, noneOpt, opt, ref, ref1, ref2, removeBtn, results1, ring, scale, select, side, slot, slotLabel, slotsDiv, title, toggle;
+      var container, controls, current, dot, group, groupSelect, header, i, item, k, l, len, len1, len2, len3, m, n, noneOpt, opt, ref, ref1, ref2, ref3, removeBtn, results1, ring, scale, select, side, slot, slotLabel, slotsDiv, title, toggle;
       container = document.getElementById('circle-list');
       container.innerHTML = '';
       ref = this.config;
       results1 = [];
-      for (i = j = 0, len = ref.length; j < len; i = ++j) {
+      for (i = k = 0, len = ref.length; k < len; i = ++k) {
         ring = ref[i];
         item = document.createElement('div');
         item.className = 'circle-item';
@@ -553,6 +590,45 @@
         title.textContent = 'Ring ' + (this.config.length - i) + (ring.rotatable ? ' (rotatable)' : ' (fixed)');
         controls = document.createElement('div');
         controls.className = 'circle-item-controls';
+        groupSelect = document.createElement('select');
+        groupSelect.className = 'ring-group-select';
+        groupSelect.dataset.ringIndex = i.toString();
+        groupSelect.title = 'Link this ring to a group';
+        ref1 = [
+          {
+            value: '',
+            label: '—'
+          },
+          {
+            value: 'A',
+            label: 'Group A'
+          },
+          {
+            value: 'B',
+            label: 'Group B'
+          },
+          {
+            value: 'C',
+            label: 'Group C'
+          },
+          {
+            value: 'D',
+            label: 'Group D'
+          }
+        ];
+        for (l = 0, len1 = ref1.length; l < len1; l++) {
+          group = ref1[l];
+          opt = document.createElement('option');
+          opt.value = group.value;
+          opt.textContent = group.label;
+          if ((ring.group || '') === group.value) {
+            opt.selected = true;
+          }
+          groupSelect.appendChild(opt);
+        }
+        groupSelect.addEventListener('change', (e) => {
+          return this._setRingGroup(parseInt(e.target.dataset.ringIndex), e.target.value);
+        });
         toggle = document.createElement('div');
         toggle.className = 'toggle-switch' + (ring.rotatable ? ' active' : '');
         toggle.dataset.ringIndex = i.toString();
@@ -567,6 +643,7 @@
         removeBtn.addEventListener('click', (e) => {
           return this._removeRing(parseInt(e.currentTarget.dataset.ringIndex));
         });
+        controls.appendChild(groupSelect);
         controls.appendChild(toggle);
         controls.appendChild(removeBtn);
         header.appendChild(title);
@@ -574,9 +651,9 @@
         item.appendChild(header);
         slotsDiv = document.createElement('div');
         slotsDiv.className = 'ring-slots';
-        ref1 = ['outer', 'inner'];
-        for (k = 0, len1 = ref1.length; k < len1; k++) {
-          side = ref1[k];
+        ref2 = ['outer', 'inner'];
+        for (m = 0, len2 = ref2.length; m < len2; m++) {
+          side = ref2[m];
           slot = document.createElement('div');
           slot.className = 'ring-slot';
           slotLabel = document.createElement('span');
@@ -596,9 +673,9 @@
           noneOpt.value = '';
           noneOpt.textContent = '— none —';
           select.appendChild(noneOpt);
-          ref2 = this.allScales;
-          for (l = 0, len2 = ref2.length; l < len2; l++) {
-            scale = ref2[l];
+          ref3 = this.allScales;
+          for (n = 0, len3 = ref3.length; n < len3; n++) {
+            scale = ref3[n];
             opt = document.createElement('option');
             opt.value = scale.label;
             opt.textContent = scale.label;
@@ -620,12 +697,12 @@
     }
 
     _renderScaleList() {
-      var container, delBtn, dot, editBtn, formula, i, item, j, len, name, ref, results1, scale;
+      var container, delBtn, dot, editBtn, formula, i, item, k, len, name, ref, results1, scale;
       container = document.getElementById('scale-list');
       container.innerHTML = '';
       ref = this.allScales;
       results1 = [];
-      for (i = j = 0, len = ref.length; j < len; i = ++j) {
+      for (i = k = 0, len = ref.length; k < len; i = ++k) {
         scale = ref[i];
         item = document.createElement('div');
         item.className = 'scale-item';
@@ -669,7 +746,7 @@
     }
 
     _updateReadout() {
-      var container, j, labelSpan, len, r, results, results1, row, valSpan;
+      var container, k, labelSpan, len, r, results, results1, row, valSpan;
       container = document.getElementById('readout-values');
       results = this.ruler.readAtCursor();
       container.innerHTML = '';
@@ -678,8 +755,8 @@
         return;
       }
       results1 = [];
-      for (j = 0, len = results.length; j < len; j++) {
-        r = results[j];
+      for (k = 0, len = results.length; k < len; k++) {
+        r = results[k];
         row = document.createElement('div');
         row.className = 'readout-row';
         labelSpan = document.createElement('span');

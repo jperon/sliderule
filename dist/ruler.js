@@ -5,7 +5,8 @@
   // Canvas color palette for the current display mode. True black background
   // in dark mode (not dark gray) since this is meant for OLED screens, where
   // black pixels are actually off. Shared by CircularRuler and FlatRuler.
-  var FLAT_MARGIN_FRACTION, FLAT_MIN_TICK_PX, formatTickLabel, themeFor;
+  var FLAT_MARGIN_FRACTION, FLAT_MIN_TICK_PX, formatTickLabel, linkedIndices, themeFor,
+    hasProp = {}.hasOwnProperty;
 
   themeFor = function(darkMode) {
     if (darkMode) {
@@ -38,6 +39,25 @@
   // ticks too close together to tell apart. Less precise on narrow screens,
   // but legible, instead of stretching the band past the viewport.
   FLAT_MIN_TICK_PX = 3;
+
+  // Indices of the rings/bands that move together with `index`: itself plus
+  // every other member of the same non-null group. An ungrouped ring only
+  // ever moves alone.
+  linkedIndices = function(config, index) {
+    var group, i, l, len, ref, results1, ring;
+    group = (ref = config[index]) != null ? ref.group : void 0;
+    if (group == null) {
+      return [index];
+    }
+    results1 = [];
+    for (i = l = 0, len = config.length; l < len; i = ++l) {
+      ring = config[i];
+      if (ring.group === group) {
+        results1.push(i);
+      }
+    }
+    return results1;
+  };
 
   formatTickLabel = function(value, scale) {
     if (scale.formula.indexOf('sin') >= 0 || scale.formula.indexOf('tan') >= 0) {
@@ -164,7 +184,7 @@
     }
 
     render() {
-      var circle, ctx, i, j, len, ref, theme;
+      var circle, ctx, i, l, len, ref, theme;
       ctx = this.ctx;
       theme = this._theme();
       ctx.clearRect(0, 0, this.width, this.height);
@@ -177,7 +197,7 @@
       ctx.lineWidth = 1;
       ctx.stroke();
       ref = this.config;
-      for (i = j = 0, len = ref.length; j < len; i = ++j) {
+      for (i = l = 0, len = ref.length; l < len; i = ++l) {
         circle = ref[i];
         this._drawCircle(i, circle);
       }
@@ -185,7 +205,7 @@
     }
 
     _drawCircle(index, circle) {
-      var ctx, hasBoth, innerR, j, len, outerR, ref, results1, rotation, scale, side, theme;
+      var ctx, hasBoth, innerR, l, len, outerR, ref, results1, rotation, scale, side, theme;
       ctx = this.ctx;
       theme = this._theme();
       ({
@@ -218,8 +238,8 @@
       hasBoth = (circle.outer != null) && circle.outer.visible !== false && (circle.inner != null) && circle.inner.visible !== false;
       ref = ['outer', 'inner'];
       results1 = [];
-      for (j = 0, len = ref.length; j < len; j++) {
-        side = ref[j];
+      for (l = 0, len = ref.length; l < len; l++) {
+        side = ref[l];
         scale = circle[side];
         if (!((scale != null) && scale.visible !== false)) {
           continue;
@@ -230,7 +250,7 @@
     }
 
     _drawScale(scale, outerR, innerR, rotation, side, ringIndex = 0, hasBoth = false) {
-      var angle, angularOffset, approxLabelR, budget, candidate, candidates, clear, clearCandidate, ctx, d, diff, fontSize, isHalf, isOuter, j, l, label, labelAngle, labelFontSize, labelGap, labelHalfHeight, labelOffset, labelR, labelSlot, labelTotalAngle, lastLabelAngle, len, len1, len2, len3, letterFontSize, letterMinAngle, level, lineWidth, lr, lx, ly, m, maxTickLen, minLabelAngle, n, norm, occupied, occupiedAngles, prevOccupied, r1, r2, ringWidth, scaleLabelOffset, showLabel, sizeFactor, spread, step, tick, tickColor, tickDir, tickLen, tickRadius, ticks, totalAngle, x1, x2, y1, y2;
+      var angle, angularOffset, approxLabelR, budget, candidate, candidates, clear, clearCandidate, ctx, d, diff, fontSize, isHalf, isOuter, l, label, labelAngle, labelFontSize, labelGap, labelHalfHeight, labelOffset, labelR, labelSlot, labelTotalAngle, lastLabelAngle, len, len1, len2, len3, letterFontSize, letterMinAngle, level, lineWidth, lr, lx, ly, m, maxTickLen, minLabelAngle, n, norm, o, occupied, occupiedAngles, prevOccupied, r1, r2, ringWidth, scaleLabelOffset, showLabel, sizeFactor, spread, step, tick, tickColor, tickDir, tickLen, tickRadius, ticks, totalAngle, x1, x2, y1, y2;
       if (scale.error) {
         return;
       }
@@ -292,8 +312,8 @@
       // will actually be drawn (rather than skip numerals near the letter).
       occupiedAngles = [];
       prevOccupied = null;
-      for (j = 0, len = ticks.length; j < len; j++) {
-        tick = ticks[j];
+      for (l = 0, len = ticks.length; l < len; l++) {
+        tick = ticks[l];
         if ((tick.level || 1) !== 1) {
           continue;
         }
@@ -319,12 +339,12 @@
       while (spread <= 60) {
         candidates = spread === 0 ? [scaleLabelOffset] : [scaleLabelOffset + spread, scaleLabelOffset - spread];
         clearCandidate = null;
-        for (l = 0, len1 = candidates.length; l < len1; l++) {
-          candidate = candidates[l];
+        for (m = 0, len1 = candidates.length; m < len1; m++) {
+          candidate = candidates[m];
           norm = ((candidate % 360) + 360) % 360;
           clear = true;
-          for (m = 0, len2 = occupiedAngles.length; m < len2; m++) {
-            occupied = occupiedAngles[m];
+          for (n = 0, len2 = occupiedAngles.length; n < len2; n++) {
+            occupied = occupiedAngles[n];
             d = Math.abs(norm - occupied) % 360;
             if (d > 180) {
               d = 360 - d;
@@ -345,8 +365,8 @@
         }
         spread += step;
       }
-      for (n = 0, len3 = ticks.length; n < len3; n++) {
-        tick = ticks[n];
+      for (o = 0, len3 = ticks.length; o < len3; o++) {
+        tick = ticks[o];
         angle = scale.valueToAngle(tick.value);
         if (angle == null) {
           continue;
@@ -500,7 +520,7 @@
     }
 
     _onDown(e) {
-      var angle, circle, hubR, i, inner, j, len, outer, radius, ref;
+      var angle, circle, hubR, i, inner, j, l, len, len1, m, outer, radius, ref, ref1, startRotations;
       // Ignore a second simultaneous touch (already dragging with another
       // pointer): leave it unclaimed and don't prevent its default behavior,
       // so a two-finger pinch is left for the browser to zoom natively.
@@ -513,16 +533,22 @@
       radius = this._pointerRadius(e);
       ref = this.config;
       // Determine which ring the pointer is in
-      for (i = j = 0, len = ref.length; j < len; i = ++j) {
+      for (i = l = 0, len = ref.length; l < len; i = ++l) {
         circle = ref[i];
         ({outer, inner} = this.circleRadii(i));
         if (radius >= inner && radius <= outer && circle.rotatable) {
+          startRotations = {};
+          ref1 = linkedIndices(this.config, i);
+          for (m = 0, len1 = ref1.length; m < len1; m++) {
+            j = ref1[m];
+            startRotations[j] = this.config[j].rotation || 0;
+          }
           this.dragging = {
             type: 'circle',
             pointerId: e.pointerId,
             index: i,
             startAngle: angle,
-            startRotation: circle.rotation || 0
+            startRotations: startRotations
           };
           return;
         }
@@ -553,7 +579,7 @@
     }
 
     _onMove(e) {
-      var angle, circle, delta, ref, speed;
+      var angle, delta, i, key, ref, ref1, ref2, results1, speed, startRotation;
       if (((ref = this.dragging) != null ? ref.pointerId : void 0) !== e.pointerId) {
         return;
       }
@@ -582,10 +608,22 @@
         while (delta < -180) {
           delta += 360;
         }
-        circle = this.config[this.dragging.index];
-        circle.rotation = (this.dragging.startRotation + delta * speed + 360) % 360;
+        ref1 = this.dragging.startRotations;
+        for (key in ref1) {
+          if (!hasProp.call(ref1, key)) continue;
+          startRotation = ref1[key];
+          i = parseInt(key);
+          this.config[i].rotation = (startRotation + delta * speed + 360) % 360;
+        }
         this.render();
-        return typeof this.onCircleRotate === "function" ? this.onCircleRotate(this.dragging.index, circle.rotation) : void 0;
+        ref2 = this.dragging.startRotations;
+        results1 = [];
+        for (key in ref2) {
+          if (!hasProp.call(ref2, key)) continue;
+          i = parseInt(key);
+          results1.push(typeof this.onCircleRotate === "function" ? this.onCircleRotate(i, this.config[i].rotation) : void 0);
+        }
+        return results1;
       } else if (this.dragging.type === 'global') {
         delta = angle - this.dragging.startAngle;
         while (delta > 180) {
@@ -610,15 +648,15 @@
 
     // Read values at cursor position for all visible scales
     readAtCursor() {
-      var circle, circleRotation, i, j, l, len, len1, ref, ref1, relAngle, results, scale, side, value;
+      var circle, circleRotation, i, l, len, len1, m, ref, ref1, relAngle, results, scale, side, value;
       results = [];
       ref = this.config;
-      for (i = j = 0, len = ref.length; j < len; i = ++j) {
+      for (i = l = 0, len = ref.length; l < len; i = ++l) {
         circle = ref[i];
         circleRotation = circle.rotation || 0;
         ref1 = ['outer', 'inner'];
-        for (l = 0, len1 = ref1.length; l < len1; l++) {
-          side = ref1[l];
+        for (m = 0, len1 = ref1.length; m < len1; m++) {
+          side = ref1[m];
           scale = circle[side];
           if (!((scale != null) && scale.visible !== false)) {
             continue;
@@ -720,14 +758,14 @@
     }
 
     render() {
-      var band, ctx, i, j, len, ref, theme;
+      var band, ctx, i, l, len, ref, theme;
       ctx = this.ctx;
       theme = this._theme();
       ctx.clearRect(0, 0, this.width, this.height);
       ctx.fillStyle = theme.bg;
       ctx.fillRect(0, 0, this.width, this.height);
       ref = this.config;
-      for (i = j = 0, len = ref.length; j < len; i = ++j) {
+      for (i = l = 0, len = ref.length; l < len; i = ++l) {
         band = ref[i];
         this._drawBand(i, band);
       }
@@ -735,7 +773,7 @@
     }
 
     _drawBand(index, band) {
-      var bottom, ctx, gripY, gx, hasBoth, j, l, len, len1, ref, ref1, results1, rotation, scale, side, theme, top;
+      var bottom, ctx, gripY, gx, hasBoth, l, len, len1, m, ref, ref1, results1, rotation, scale, side, theme, top;
       ctx = this.ctx;
       theme = this._theme();
       ({top, bottom} = this.bandYRange(index));
@@ -750,8 +788,8 @@
         ctx.fillStyle = theme.ringBorder;
         gripY = (top + bottom) / 2;
         ref = [6, 12, 18];
-        for (j = 0, len = ref.length; j < len; j++) {
-          gx = ref[j];
+        for (l = 0, len = ref.length; l < len; l++) {
+          gx = ref[l];
           ctx.beginPath();
           ctx.arc(gx, gripY, 1.5, 0, 2 * Math.PI);
           ctx.fill();
@@ -770,8 +808,8 @@
       hasBoth = (band.outer != null) && band.outer.visible !== false && (band.inner != null) && band.inner.visible !== false;
       ref1 = ['outer', 'inner'];
       results1 = [];
-      for (l = 0, len1 = ref1.length; l < len1; l++) {
-        side = ref1[l];
+      for (m = 0, len1 = ref1.length; m < len1; m++) {
+        side = ref1[m];
         scale = band[side];
         if (!((scale != null) && scale.visible !== false)) {
           continue;
@@ -782,7 +820,7 @@
     }
 
     _drawScaleBand(scale, top, bottom, rotation, side, hasBoth) {
-      var angle, bandHeight, baseline, budget, ctx, fontSize, inst, instances, isHalf, isOuter, j, k, l, label, labelLeft, labelWidth, lastLabelRight, len, len1, level, lineWidth, m, maxTickLen, phase, ref, repeats, showLabel, tick, tickColor, tickDir, tickLen, ticks, x;
+      var angle, bandHeight, baseline, budget, ctx, fontSize, inst, instances, isHalf, isOuter, k, l, label, labelLeft, labelWidth, lastLabelRight, len, len1, level, lineWidth, m, maxTickLen, n, phase, ref, repeats, showLabel, tick, tickColor, tickDir, tickLen, ticks, x;
       if (scale.error) {
         return;
       }
@@ -807,8 +845,8 @@
       // screen order afterward — the tick/tile loop order doesn't produce
       // monotonic x positions on its own.
       instances = [];
-      for (j = 0, len = ticks.length; j < len; j++) {
-        tick = ticks[j];
+      for (l = 0, len = ticks.length; l < len; l++) {
+        tick = ticks[l];
         angle = scale.valueToAngle(tick.value);
         if (angle == null) {
           continue;
@@ -829,7 +867,7 @@
           lineWidth = 0.8;
           showLabel = false;
         }
-        for (k = l = -1, ref = repeats; (-1 <= ref ? l <= ref : l >= ref); k = -1 <= ref ? ++l : --l) {
+        for (k = m = -1, ref = repeats; (-1 <= ref ? m <= ref : m >= ref); k = -1 <= ref ? ++m : --m) {
           x = phase + k * this.bandWidth + this.marginPx;
           if (x < -maxTickLen || x > this.width + maxTickLen) {
             continue;
@@ -854,8 +892,8 @@
       // label actually drawn (its tick is still drawn either way), mirroring
       // the circular ruler's own label-collision handling.
       lastLabelRight = -2e308;
-      for (m = 0, len1 = instances.length; m < len1; m++) {
-        inst = instances[m];
+      for (n = 0, len1 = instances.length; n < len1; n++) {
+        inst = instances[n];
         ctx.strokeStyle = inst.isHalf ? '#d00' : tickColor;
         ctx.lineWidth = inst.lineWidth;
         ctx.beginPath();
@@ -928,7 +966,7 @@
     }
 
     _onDown(e) {
-      var band, bottom, i, j, len, ref, top, x, y;
+      var band, bottom, i, j, l, len, len1, m, ref, ref1, startRotations, top, x, y;
       // Ignore a second simultaneous touch, same as the circular ruler.
       if (this.dragging != null) {
         return;
@@ -937,19 +975,25 @@
       this.canvas.setPointerCapture(e.pointerId);
       ({x, y} = this._pointerPos(e));
       ref = this.config;
-      for (i = j = 0, len = ref.length; j < len; i = ++j) {
+      for (i = l = 0, len = ref.length; l < len; i = ++l) {
         band = ref[i];
         ({top, bottom} = this.bandYRange(i));
         if (!(y >= top && y <= bottom)) {
           continue;
         }
         if (band.rotatable) {
+          startRotations = {};
+          ref1 = linkedIndices(this.config, i);
+          for (m = 0, len1 = ref1.length; m < len1; m++) {
+            j = ref1[m];
+            startRotations[j] = this.config[j].rotation || 0;
+          }
           this.dragging = {
             type: 'circle',
             pointerId: e.pointerId,
             index: i,
             startX: x,
-            startRotation: band.rotation || 0
+            startRotations: startRotations
           };
         } else {
           // Fixed band: drag it to move every band together.
@@ -975,7 +1019,7 @@
     }
 
     _onMove(e) {
-      var band, degDelta, ref, speed, x;
+      var degDelta, i, key, ref, ref1, ref2, results1, speed, startRotation, x;
       if (((ref = this.dragging) != null ? ref.pointerId : void 0) !== e.pointerId) {
         return;
       }
@@ -990,10 +1034,22 @@
         this.render();
         return typeof this.onCursorMove === "function" ? this.onCursorMove(this.cursorAngle) : void 0;
       } else if (this.dragging.type === 'circle') {
-        band = this.config[this.dragging.index];
-        band.rotation = ((this.dragging.startRotation + degDelta) % 360 + 360) % 360;
+        ref1 = this.dragging.startRotations;
+        for (key in ref1) {
+          if (!hasProp.call(ref1, key)) continue;
+          startRotation = ref1[key];
+          i = parseInt(key);
+          this.config[i].rotation = ((startRotation + degDelta) % 360 + 360) % 360;
+        }
         this.render();
-        return typeof this.onCircleRotate === "function" ? this.onCircleRotate(this.dragging.index, band.rotation) : void 0;
+        ref2 = this.dragging.startRotations;
+        results1 = [];
+        for (key in ref2) {
+          if (!hasProp.call(ref2, key)) continue;
+          i = parseInt(key);
+          results1.push(typeof this.onCircleRotate === "function" ? this.onCircleRotate(i, this.config[i].rotation) : void 0);
+        }
+        return results1;
       } else if (this.dragging.type === 'global') {
         this.globalRotation = ((this.dragging.startRotation + degDelta) % 360 + 360) % 360;
         this.render();
@@ -1013,15 +1069,15 @@
     // to CircularRuler.readAtCursor, since both share the same degrees-based
     // data model.
     readAtCursor() {
-      var circle, circleRotation, i, j, l, len, len1, ref, ref1, relAngle, results, scale, side, value;
+      var circle, circleRotation, i, l, len, len1, m, ref, ref1, relAngle, results, scale, side, value;
       results = [];
       ref = this.config;
-      for (i = j = 0, len = ref.length; j < len; i = ++j) {
+      for (i = l = 0, len = ref.length; l < len; i = ++l) {
         circle = ref[i];
         circleRotation = circle.rotation || 0;
         ref1 = ['outer', 'inner'];
-        for (l = 0, len1 = ref1.length; l < len1; l++) {
-          side = ref1[l];
+        for (m = 0, len1 = ref1.length; m < len1; m++) {
+          side = ref1[m];
           scale = circle[side];
           if (!((scale != null) && scale.visible !== false)) {
             continue;
