@@ -14,6 +14,7 @@ class @App
     @allScales = BUILTIN_SCALES.slice()
     @config = @_defaultConfig()
     @editingScale = null
+    @angleUnit = 'deg'
     @_loadState()
     RulerClass = if @flatMode then FlatRuler else CircularRuler
     @ruler = new RulerClass(@canvas, @config)
@@ -96,6 +97,32 @@ class @App
     if data.flatMode?
       @flatMode = data.flatMode
 
+    # Restore angle unit (swaps the built-in S/T/ST scales)
+    if data.angleUnit?
+      @_applyAngleUnit(data.angleUnit)
+
+  # Swap the built-in S/T/ST scales for the given unit's versions and
+  # repoint every ring that referenced the old instances.
+  _applyAngleUnit: (unit) ->
+    unit = 'deg' unless unit in ['deg', 'grad', 'rad']
+    existing = (s for s in @allScales when s.label in ['S', 'T', 'ST'])
+    return if existing.length is 3 and existing.every((s) -> s.angleUnit is unit)
+    byLabel = {}
+    byLabel[s.label] = s for s in trigScales(unit)
+    for s, i in @allScales
+      replacement = byLabel[s.label]
+      continue unless replacement?
+      old = s
+      @allScales[i] = replacement
+      for ring in @config
+        ring.inner = replacement if ring.inner is old
+        ring.outer = replacement if ring.outer is old
+    @angleUnit = unit
+
+  _setAngleUnit: (unit) ->
+    @_applyAngleUnit(unit)
+    @_refresh()
+
   # Default ring configuration
   # Each ring: {inner: Scale|null, outer: Scale|null, rotatable: bool, rotation: 0, group: null|'A'..'D'}
   _defaultConfig: ->
@@ -126,6 +153,7 @@ class @App
         globalRotation: @ruler.globalRotation or 0
         darkMode: @ruler.darkMode or false
         flatMode: @flatMode or false
+        angleUnit: @angleUnit or 'deg'
       localStorage.setItem(STORAGE_KEY, JSON.stringify(data))
     catch e
       console.warn('Failed to save settings:', e)
@@ -225,6 +253,11 @@ class @App
       @_updateReadout()
       @_saveState()
     )
+
+    # Angle unit for the built-in trig scales (S/T/ST)
+    angleUnitSelect = document.getElementById('angle-unit')
+    angleUnitSelect.value = @angleUnit or 'deg'
+    angleUnitSelect.addEventListener('change', (e) => @_setAngleUnit(e.target.value))
 
     # Export
     exportBtn = document.getElementById('export-scales')
@@ -566,7 +599,8 @@ class @App
 
   _formatValue: (value, scale) ->
     if scale.formula.indexOf('sin') >= 0 or scale.formula.indexOf('tan') >= 0
-      value.toFixed(2) + '°'
+      text = value.toFixed(2)
+      if (scale.angleUnit or 'deg') is 'deg' then text + '°' else text
     else if value >= 1000
       value.toExponential(3)
     else if value >= 100

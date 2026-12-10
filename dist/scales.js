@@ -12,6 +12,7 @@
       this.side = opts.side || 'outer';
       this.ticks = opts.ticks || 'auto';
       this.builtin = opts.builtin || false;
+      this.angleUnit = opts.angleUnit || null;
       this.error = null;
       this.fn = null;
       this.compile();
@@ -112,10 +113,31 @@
 
     // Generate tick marks; minAngle (degrees) filters ticks too close together
     generateTicks(minAngle = 1.5) {
+      var degFormula, degScale, l, len, tick, ticks;
       if (Array.isArray(this.ticks)) {
         return this.ticks;
       }
-      return this.autoTicks(minAngle);
+      if (this.angleUnit !== 'rad') {
+        return this.autoTicks(minAngle);
+      }
+      // Radian trig scales: generate the ticks on the equivalent degree scale
+      // (same formula and range expressed in degrees) so the angular positions
+      // are identical, then convert each value to radians while keeping the
+      // degree value for the π-fraction labels.
+      degFormula = this.formula.replace(/\bx\b/g, '(x * Math.PI / 180)');
+      degScale = new Scale({
+        label: this.label,
+        formula: degFormula,
+        range: [this.range[0] * 180 / Math.PI, this.range[1] * 180 / Math.PI],
+        decades: this.decades
+      });
+      ticks = degScale.generateTicks(minAngle);
+      for (l = 0, len = ticks.length; l < len; l++) {
+        tick = ticks[l];
+        tick.degValue = tick.value;
+        tick.value = tick.value * Math.PI / 180;
+      }
+      return ticks;
     }
 
     autoTicks(minAngle = 1.5) {
@@ -295,6 +317,73 @@
 
   };
 
+  // Trigonometric scales S, T and ST for an angle unit ('deg', 'grad' or
+  // 'rad'). Values are expressed in that unit; the formula converts them to
+  // radians. Ranges are the degree ranges converted to the unit.
+  this.trigScales = function(unit) {
+    var l, len, rangeFactor, s, scales, toRad;
+    if (unit !== 'deg' && unit !== 'grad' && unit !== 'rad') {
+      unit = 'deg';
+    }
+    rangeFactor = (function() {
+      switch (unit) {
+        case 'grad':
+          return 10 / 9;
+        case 'rad':
+          return Math.PI / 180;
+        default:
+          return 1;
+      }
+    })();
+    toRad = (function() {
+      switch (unit) {
+        case 'grad':
+          return 'x * Math.PI / 200';
+        case 'rad':
+          return 'x';
+        default:
+          return 'x * Math.PI / 180';
+      }
+    })();
+    scales = [
+      new Scale({
+        label: 'S',
+        formula: `Math.log10(Math.sin(${toRad}))`,
+        range: [5.7 * rangeFactor,
+      90 * rangeFactor],
+        decades: 1,
+        color: '#888',
+        side: 'outer',
+        builtin: true
+      }),
+      new Scale({
+        label: 'T',
+        formula: `Math.log10(Math.tan(${toRad}))`,
+        range: [5.7 * rangeFactor,
+      45 * rangeFactor],
+        decades: 1,
+        color: '#888',
+        side: 'inner',
+        builtin: true
+      }),
+      new Scale({
+        label: 'ST',
+        formula: `Math.log10(Math.sin(${toRad}))`,
+        range: [0.57 * rangeFactor,
+      5.7 * rangeFactor],
+        decades: 1,
+        color: '#888',
+        side: 'inner',
+        builtin: true
+      })
+    ];
+    for (l = 0, len = scales.length; l < len; l++) {
+      s = scales[l];
+      s.angleUnit = unit;
+    }
+    return scales;
+  };
+
   // Built-in scale definitions
   this.BUILTIN_SCALES = [
     new Scale({
@@ -351,36 +440,7 @@
       side: 'outer',
       builtin: true
     }),
-    new Scale({
-      label: 'S',
-      formula: 'Math.log10(Math.sin(x * Math.PI / 180))',
-      range: [5.7,
-    90],
-      decades: 1,
-      color: '#888',
-      side: 'outer',
-      builtin: true
-    }),
-    new Scale({
-      label: 'T',
-      formula: 'Math.log10(Math.tan(x * Math.PI / 180))',
-      range: [5.7,
-    45],
-      decades: 1,
-      color: '#888',
-      side: 'inner',
-      builtin: true
-    }),
-    new Scale({
-      label: 'ST',
-      formula: 'Math.log10(Math.sin(x * Math.PI / 180))',
-      range: [0.57,
-    5.7],
-      decades: 1,
-      color: '#888',
-      side: 'inner',
-      builtin: true
-    }),
+    ...trigScales('deg'),
     new Scale({
       label: 'sqrt',
       formula: 'Math.log10(Math.sqrt(1 - .01 * x * x))',

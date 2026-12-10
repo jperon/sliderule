@@ -23,6 +23,7 @@
       this.allScales = BUILTIN_SCALES.slice();
       this.config = this._defaultConfig();
       this.editingScale = null;
+      this.angleUnit = 'deg';
       this._loadState();
       RulerClass = this.flatMode ? FlatRuler : CircularRuler;
       this.ruler = new RulerClass(this.canvas, this.config);
@@ -129,8 +130,70 @@
       }
       // Restore flatMode
       if (data.flatMode != null) {
-        return this.flatMode = data.flatMode;
+        this.flatMode = data.flatMode;
       }
+      // Restore angle unit (swaps the built-in S/T/ST scales)
+      if (data.angleUnit != null) {
+        return this._applyAngleUnit(data.angleUnit);
+      }
+    }
+
+    // Swap the built-in S/T/ST scales for the given unit's versions and
+    // repoint every ring that referenced the old instances.
+    _applyAngleUnit(unit) {
+      var byLabel, existing, i, k, l, len, len1, len2, m, old, ref, ref1, ref2, replacement, ring, s;
+      if (unit !== 'deg' && unit !== 'grad' && unit !== 'rad') {
+        unit = 'deg';
+      }
+      existing = (function() {
+        var k, len, ref, ref1, results1;
+        ref = this.allScales;
+        results1 = [];
+        for (k = 0, len = ref.length; k < len; k++) {
+          s = ref[k];
+          if ((ref1 = s.label) === 'S' || ref1 === 'T' || ref1 === 'ST') {
+            results1.push(s);
+          }
+        }
+        return results1;
+      }).call(this);
+      if (existing.length === 3 && existing.every(function(s) {
+        return s.angleUnit === unit;
+      })) {
+        return;
+      }
+      byLabel = {};
+      ref = trigScales(unit);
+      for (k = 0, len = ref.length; k < len; k++) {
+        s = ref[k];
+        byLabel[s.label] = s;
+      }
+      ref1 = this.allScales;
+      for (i = l = 0, len1 = ref1.length; l < len1; i = ++l) {
+        s = ref1[i];
+        replacement = byLabel[s.label];
+        if (replacement == null) {
+          continue;
+        }
+        old = s;
+        this.allScales[i] = replacement;
+        ref2 = this.config;
+        for (m = 0, len2 = ref2.length; m < len2; m++) {
+          ring = ref2[m];
+          if (ring.inner === old) {
+            ring.inner = replacement;
+          }
+          if (ring.outer === old) {
+            ring.outer = replacement;
+          }
+        }
+      }
+      return this.angleUnit = unit;
+    }
+
+    _setAngleUnit(unit) {
+      this._applyAngleUnit(unit);
+      return this._refresh();
     }
 
     // Default ring configuration
@@ -195,7 +258,8 @@
           offCenter: this.ruler.offCenter || false,
           globalRotation: this.ruler.globalRotation || 0,
           darkMode: this.ruler.darkMode || false,
-          flatMode: this.flatMode || false
+          flatMode: this.flatMode || false,
+          angleUnit: this.angleUnit || 'deg'
         };
         return localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
       } catch (error) {
@@ -205,7 +269,7 @@
     }
 
     _setupUI() {
-      var addBtn, addRingBtn, closeBtn, darkModeInput, exportBtn, flatModeInput, importBtn, minAngleInput, minAngleVal, offCenterInput, panel, preciseToggle, resetBtn, toggleBtn;
+      var addBtn, addRingBtn, angleUnitSelect, closeBtn, darkModeInput, exportBtn, flatModeInput, importBtn, minAngleInput, minAngleVal, offCenterInput, panel, preciseToggle, resetBtn, toggleBtn;
       // Toggle panel
       toggleBtn = document.getElementById('toggle-panel');
       panel = document.getElementById('panel');
@@ -308,6 +372,12 @@
         this.ruler.resize();
         this._updateReadout();
         return this._saveState();
+      });
+      // Angle unit for the built-in trig scales (S/T/ST)
+      angleUnitSelect = document.getElementById('angle-unit');
+      angleUnitSelect.value = this.angleUnit || 'deg';
+      angleUnitSelect.addEventListener('change', (e) => {
+        return this._setAngleUnit(e.target.value);
       });
       // Export
       exportBtn = document.getElementById('export-scales');
@@ -774,8 +844,14 @@
     }
 
     _formatValue(value, scale) {
+      var text;
       if (scale.formula.indexOf('sin') >= 0 || scale.formula.indexOf('tan') >= 0) {
-        return value.toFixed(2) + '°';
+        text = value.toFixed(2);
+        if ((scale.angleUnit || 'deg') === 'deg') {
+          return text + '°';
+        } else {
+          return text;
+        }
       } else if (value >= 1000) {
         return value.toExponential(3);
       } else if (value >= 100) {

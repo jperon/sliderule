@@ -44,6 +44,12 @@ html(lang="en")
           .display-controls
             label Flat ruled
             #flat-mode.toggle-switch
+          .display-controls
+            label(for="angle-unit") Angle unit
+            select#angle-unit
+              option(value="deg") Degrees
+              option(value="grad") Grads
+              option(value="rad") Radians
         .panel-section
           h3 Custom Scales
           #scale-editor
@@ -63,6 +69,6 @@ html(lang="en")
             button#export-scales(type="button") Export JSON
             button#import-scales(type="button") Import JSON
           textarea#io-textarea(placeholder="Paste scale JSON here..." rows="4")
-    script(src="scales.js?v=59")
-    script(src="ruler.js?v=59")
-    script(src="app.js?v=59")
+    script(src="scales.js?v=60")
+    script(src="ruler.js?v=60")
+    script(src="app.js?v=60")

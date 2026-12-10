@@ -5,7 +5,7 @@
   // Canvas color palette for the current display mode. True black background
   // in dark mode (not dark gray) since this is meant for OLED screens, where
   // black pixels are actually off. Shared by CircularRuler and FlatRuler.
-  var FLAT_MARGIN_FRACTION, FLAT_MIN_TICK_PX, formatTickLabel, linkedIndices, themeFor,
+  var FLAT_MARGIN_FRACTION, FLAT_MIN_TICK_PX, formatPiFraction, formatTickLabel, gcd, linkedIndices, themeFor,
     hasProp = {}.hasOwnProperty;
 
   themeFor = function(darkMode) {
@@ -59,14 +59,52 @@
     return results1;
   };
 
-  formatTickLabel = function(value, scale) {
+  gcd = function(a, b) {
+    a = Math.abs(a);
+    b = Math.abs(b);
+    while (b !== 0) {
+      [a, b] = [b, a % b];
+    }
+    return a;
+  };
+
+  // Reduced fraction of π for a degree value: d/180 = k/n, shown as "π/n",
+  // "kπ/n", or "π" when k = n = 1.
+  formatPiFraction = function(degValue) {
+    var d, g, k, n, p;
+    d = degValue;
+    p = 0;
+    while (p < 3 && Math.abs(d - Math.round(d)) > 1e-9) {
+      d *= 10;
+      p += 1;
+    }
+    k = Math.round(d);
+    if (k === 0) {
+      return '0';
+    }
+    n = 180 * Math.pow(10, p);
+    g = gcd(k, n);
+    k = k / g;
+    n = n / g;
+    if (k === n) {
+      return 'π';
+    } else if (k === 1) {
+      return `π/${n}`;
+    } else {
+      return `${k}π/${n}`;
+    }
+  };
+
+  formatTickLabel = function(value, scale, degValue) {
     if (scale.formula.indexOf('sin') >= 0 || scale.formula.indexOf('tan') >= 0) {
-      if (value < 1) {
-        return value.toFixed(2) + '°';
+      if (scale.angleUnit === 'rad' && (degValue != null)) {
+        return formatPiFraction(degValue);
+      } else if (value < 1) {
+        return value.toFixed(2);
       } else if (value < 10) {
-        return value.toFixed(1) + '°';
+        return value.toFixed(1);
       } else {
-        return Math.round(value).toString() + '°';
+        return Math.round(value).toString();
       }
     } else if (scale.formula.indexOf('log10') >= 0 || scale.formula.indexOf('log(') >= 0) {
       // Log scales: integers without trailing zeros
@@ -250,7 +288,7 @@
     }
 
     _drawScale(scale, outerR, innerR, rotation, side, ringIndex = 0, hasBoth = false) {
-      var angle, angularOffset, approxLabelR, budget, candidate, candidates, clear, clearCandidate, ctx, d, diff, fontSize, isHalf, isOuter, l, label, labelAngle, labelFontSize, labelGap, labelHalfHeight, labelOffset, labelR, labelSlot, labelTotalAngle, lastLabelAngle, len, len1, len2, len3, letterFontSize, letterMinAngle, level, lineWidth, lr, lx, ly, m, maxTickLen, minLabelAngle, n, norm, o, occupied, occupiedAngles, prevOccupied, r1, r2, ringWidth, scaleLabelOffset, showLabel, sizeFactor, spread, step, tick, tickColor, tickDir, tickLen, tickRadius, ticks, totalAngle, x1, x2, y1, y2;
+      var angle, angularOffset, approxLabelR, budget, candidate, candidates, clear, clearCandidate, ctx, d, diff, fontSize, isHalf, isOuter, l, label, labelAngle, labelFontSize, labelGap, labelHalfHeight, labelOffset, labelR, labelSlot, labelTotalAngle, lastLabelAngle, len, len1, len2, len3, letterFontSize, letterMinAngle, level, lineWidth, lr, lx, ly, m, maxTickLen, minLabelAngle, norm, o, occupied, occupiedAngles, prevOccupied, q, r1, r2, ringWidth, scaleLabelOffset, showLabel, sizeFactor, spread, step, tick, tickColor, tickDir, tickLen, tickRadius, ticks, totalAngle, x1, x2, y1, y2;
       if (scale.error) {
         return;
       }
@@ -343,8 +381,8 @@
           candidate = candidates[m];
           norm = ((candidate % 360) + 360) % 360;
           clear = true;
-          for (n = 0, len2 = occupiedAngles.length; n < len2; n++) {
-            occupied = occupiedAngles[n];
+          for (o = 0, len2 = occupiedAngles.length; o < len2; o++) {
+            occupied = occupiedAngles[o];
             d = Math.abs(norm - occupied) % 360;
             if (d > 180) {
               d = 360 - d;
@@ -365,8 +403,8 @@
         }
         spread += step;
       }
-      for (o = 0, len3 = ticks.length; o < len3; o++) {
-        tick = ticks[o];
+      for (q = 0, len3 = ticks.length; q < len3; q++) {
+        tick = ticks[q];
         angle = scale.valueToAngle(tick.value);
         if (angle == null) {
           continue;
@@ -434,7 +472,7 @@
           ctx.font = 'bold ' + fontSize + 'px sans-serif';
           ctx.textAlign = 'left';
           ctx.textBaseline = 'middle';
-          label = this._formatTickLabel(tick.value, scale);
+          label = this._formatTickLabel(tick.value, scale, tick.degValue);
           ctx.fillText(label, 0, 0);
           ctx.restore();
         }
@@ -459,8 +497,8 @@
       return ctx.restore();
     }
 
-    _formatTickLabel(value, scale) {
-      return formatTickLabel(value, scale);
+    _formatTickLabel(value, scale, degValue) {
+      return formatTickLabel(value, scale, degValue);
     }
 
     _drawCursor() {
@@ -820,7 +858,7 @@
     }
 
     _drawScaleBand(scale, top, bottom, rotation, side, hasBoth) {
-      var angle, bandHeight, baseline, budget, ctx, fontSize, inst, instances, isHalf, isOuter, k, l, label, labelLeft, labelWidth, lastLabelRight, len, len1, level, lineWidth, m, maxTickLen, n, phase, ref, repeats, showLabel, tick, tickColor, tickDir, tickLen, ticks, x;
+      var angle, bandHeight, baseline, budget, ctx, fontSize, inst, instances, isHalf, isOuter, k, l, label, labelLeft, labelWidth, lastLabelRight, len, len1, level, lineWidth, m, maxTickLen, o, phase, ref, repeats, showLabel, tick, tickColor, tickDir, tickLen, ticks, x;
       if (scale.error) {
         return;
       }
@@ -878,7 +916,8 @@
             lineWidth,
             isHalf,
             showLabel,
-            value: tick.value
+            value: tick.value,
+            degValue: tick.degValue
           });
         }
       }
@@ -892,8 +931,8 @@
       // label actually drawn (its tick is still drawn either way), mirroring
       // the circular ruler's own label-collision handling.
       lastLabelRight = -2e308;
-      for (n = 0, len1 = instances.length; n < len1; n++) {
-        inst = instances[n];
+      for (o = 0, len1 = instances.length; o < len1; o++) {
+        inst = instances[o];
         ctx.strokeStyle = inst.isHalf ? '#d00' : tickColor;
         ctx.lineWidth = inst.lineWidth;
         ctx.beginPath();
@@ -903,7 +942,7 @@
         if (!inst.showLabel) {
           continue;
         }
-        label = formatTickLabel(inst.value, scale);
+        label = formatTickLabel(inst.value, scale, inst.degValue);
         labelWidth = ctx.measureText(label).width;
         labelLeft = inst.x - labelWidth / 2;
         if (labelLeft < lastLabelRight + 2) {

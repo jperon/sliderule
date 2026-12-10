@@ -303,6 +303,15 @@ canvas#ruler:active {
   max-width: 150px;
 }
 
+.display-controls select {
+  background: rgba(0, 0, 0, 0.03);
+  border: 1px solid #ddd;
+  border-radius: 4px;
+  color: #111;
+  padding: 4px 6px;
+  font-size: 13px;
+}
+
 .display-controls span {
   min-width: 30px;
   text-align: right;
@@ -536,6 +545,7 @@ body.dark .circle-item-remove:hover {
 
 body.dark .ring-slot-select,
 body.dark .ring-group-select,
+body.dark .display-controls select,
 body.dark .scale-form input[type="text"],
 body.dark .scale-form input[type="number"],
 body.dark #io-textarea {
