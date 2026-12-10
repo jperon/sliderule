@@ -5,12 +5,19 @@
   "scripts": {
     "build": "bash build.sh",
     "dev": "bash build.sh && npx http-server dist -p 3000 -c-1",
-    "watch": "bash build.sh --watch"
+    "watch": "bash build.sh --watch",
+    "pretest:unit": "bash build.sh",
+    "test:unit": "vitest run test/unit",
+    "pretest:e2e": "bash build.sh",
+    "test:e2e": "playwright test",
+    "test": "npm run test:unit && npm run test:e2e"
   },
   "devDependencies": {
     "@bubblewrap/cli": "^1.25.0",
+    "@playwright/test": "^1.61.1",
     "coffeescript": "^2.7.0",
     "pug": "^3.0.2",
-    "pug-cli": "^1.0.0-alpha6"
+    "pug-cli": "^1.0.0-alpha6",
+    "vitest": "^4.1.10"
   }
 }

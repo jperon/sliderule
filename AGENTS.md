@@ -10,7 +10,13 @@ bash build.sh                          # compile src/ → dist/
 python3 -m http.server 3000 --directory dist   # serve locally
 ```
 
-No test suite. Verify changes visually in a browser at `http://localhost:3000`.
+```sh
+npm run test:unit   # vitest, exercises the compiled dist/scales.js and dist/ruler.js
+npm run test:e2e    # playwright, drives the built app in a real browser (needs `nix develop` for browser libs on NixOS)
+npm test            # both
+```
+
+Also verify changes visually in a browser at `http://localhost:3000`.
 
 ## Source Map
 

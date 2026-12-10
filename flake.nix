@@ -29,11 +29,15 @@
             pkgs.nodejs_22
             pkgs.jdk17
             androidComposition.androidsdk
+            pkgs.playwright-driver.browsers
           ];
 
           ANDROID_HOME = "${androidComposition.androidsdk}/libexec/android-sdk";
           ANDROID_SDK_ROOT = "${androidComposition.androidsdk}/libexec/android-sdk";
           JAVA_HOME = pkgs.jdk17.home;
+
+          PLAYWRIGHT_BROWSERS_PATH = "${pkgs.playwright-driver.browsers}";
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD = "1";
 
           shellHook = ''
             export PATH="$PWD/node_modules/.bin:$PATH"
