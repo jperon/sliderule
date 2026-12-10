@@ -288,7 +288,7 @@
     }
 
     _drawScale(scale, outerR, innerR, rotation, side, ringIndex = 0, hasBoth = false) {
-      var angle, angularOffset, approxLabelR, budget, candidate, candidates, clear, clearCandidate, ctx, d, diff, fontSize, isHalf, isOuter, l, label, labelAngle, labelFontSize, labelGap, labelHalfHeight, labelOffset, labelR, labelSlot, labelTotalAngle, lastLabelAngle, len, len1, len2, len3, letterFontSize, letterMinAngle, level, lineWidth, lr, lx, ly, m, maxTickLen, minLabelAngle, norm, o, occupied, occupiedAngles, prevOccupied, q, r1, r2, ringWidth, scaleLabelOffset, showLabel, sizeFactor, spread, step, tick, tickColor, tickDir, tickLen, tickRadius, ticks, totalAngle, x1, x2, y1, y2;
+      var angle, angularOffset, approxLabelR, budget, candidate, candidates, clear, clearCandidate, ctx, d, diff, fontSize, isHalf, isOuter, l, label, labelAngle, labelFontSize, labelGap, labelHalfHeight, labelOffset, labelR, labelSlot, labelTotalAngle, lastLabelAngle, len, len1, len2, len3, len4, len5, letterFontSize, letterMinAngle, level, lineWidth, lr, lx, ly, m, maxTickLen, minLabelAngle, norm, o, occupied, occupiedAngles, pAngle, prevOccupied, priorityAngles, q, r, r1, r2, ringWidth, s, scaleLabelOffset, showLabel, sizeFactor, spread, step, tick, tickColor, tickDir, tickLen, tickRadius, ticks, totalAngle, x1, x2, y1, y2;
       if (scale.error) {
         return;
       }
@@ -330,6 +330,20 @@
       approxLabelR = tickRadius + tickDir * (maxTickLen + labelGap);
       minLabelAngle = (labelFontSize * 2 / approxLabelR) * 180 / Math.PI;
       lastLabelAngle = null;
+      // Priority labels (e.g. the S scale's π/2 endpoint) are always drawn;
+      // ordinary labels that would collide with one are dropped instead.
+      priorityAngles = [];
+      for (l = 0, len = ticks.length; l < len; l++) {
+        tick = ticks[l];
+        if (!tick.priority) {
+          continue;
+        }
+        angle = scale.valueToAngle(tick.value);
+        if (angle == null) {
+          continue;
+        }
+        priorityAngles.push(angle);
+      }
       // The scale letter is drawn at the numeral radius, past the index tick;
       // reserve that angular slot so no numeral overlaps it. The offset is set
       // so the reserved slot's near edge clears the index tick (angle 0) by a
@@ -350,8 +364,8 @@
       // will actually be drawn (rather than skip numerals near the letter).
       occupiedAngles = [];
       prevOccupied = null;
-      for (l = 0, len = ticks.length; l < len; l++) {
-        tick = ticks[l];
+      for (m = 0, len1 = ticks.length; m < len1; m++) {
+        tick = ticks[m];
         if ((tick.level || 1) !== 1) {
           continue;
         }
@@ -377,12 +391,12 @@
       while (spread <= 60) {
         candidates = spread === 0 ? [scaleLabelOffset] : [scaleLabelOffset + spread, scaleLabelOffset - spread];
         clearCandidate = null;
-        for (m = 0, len1 = candidates.length; m < len1; m++) {
-          candidate = candidates[m];
+        for (o = 0, len2 = candidates.length; o < len2; o++) {
+          candidate = candidates[o];
           norm = ((candidate % 360) + 360) % 360;
           clear = true;
-          for (o = 0, len2 = occupiedAngles.length; o < len2; o++) {
-            occupied = occupiedAngles[o];
+          for (q = 0, len3 = occupiedAngles.length; q < len3; q++) {
+            occupied = occupiedAngles[q];
             d = Math.abs(norm - occupied) % 360;
             if (d > 180) {
               d = 360 - d;
@@ -403,8 +417,8 @@
         }
         spread += step;
       }
-      for (q = 0, len3 = ticks.length; q < len3; q++) {
-        tick = ticks[q];
+      for (r = 0, len4 = ticks.length; r < len4; r++) {
+        tick = ticks[r];
         angle = scale.valueToAngle(tick.value);
         if (angle == null) {
           continue;
@@ -430,8 +444,23 @@
           fontSize = 0;
           showLabel = false;
         }
+        if (showLabel && !tick.priority) {
+          for (s = 0, len5 = priorityAngles.length; s < len5; s++) {
+            pAngle = priorityAngles[s];
+            diff = Math.abs(angle - pAngle) % 360;
+            if (diff > 180) {
+              diff = 360 - diff;
+            }
+            if (diff < minLabelAngle) {
+              showLabel = false;
+              break;
+            }
+          }
+        }
         if (showLabel) {
-          if (lastLabelAngle != null) {
+          // Priority labels are never hidden by a neighbour; they still
+          // become the reference the following labels must avoid.
+          if ((lastLabelAngle != null) && !tick.priority) {
             diff = Math.abs(angle - lastLabelAngle) % 360;
             if (diff > 180) {
               diff = 360 - diff;
@@ -858,7 +887,7 @@
     }
 
     _drawScaleBand(scale, top, bottom, rotation, side, hasBoth) {
-      var angle, bandHeight, baseline, budget, ctx, fontSize, inst, instances, isHalf, isOuter, k, l, label, labelLeft, labelWidth, lastLabelRight, len, len1, level, lineWidth, m, maxTickLen, o, phase, ref, repeats, showLabel, tick, tickColor, tickDir, tickLen, ticks, x;
+      var angle, bandHeight, baseline, budget, collides, ctx, fontSize, inst, instances, isHalf, isOuter, k, l, label, labelLeft, labelRight, labelWidth, lastLabelRight, len, len1, len2, len3, level, lineWidth, m, maxTickLen, o, pRange, phase, priorityRanges, q, r, ref, repeats, showLabel, tick, tickColor, tickDir, tickLen, ticks, width, x;
       if (scale.error) {
         return;
       }
@@ -916,6 +945,7 @@
             lineWidth,
             isHalf,
             showLabel,
+            priority: tick.priority,
             value: tick.value,
             degValue: tick.degValue
           });
@@ -927,12 +957,24 @@
       ctx.font = 'bold ' + fontSize + 'px sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = isOuter ? 'top' : 'bottom';
+      // Priority labels (e.g. the S scale's π/2 endpoint) are always drawn;
+      // ordinary labels that would collide with one are dropped instead.
+      // Their ticks are still drawn either way.
+      priorityRanges = [];
+      for (o = 0, len1 = instances.length; o < len1; o++) {
+        inst = instances[o];
+        if (!(inst.priority && inst.showLabel)) {
+          continue;
+        }
+        width = ctx.measureText(formatTickLabel(inst.value, scale, inst.degValue)).width;
+        priorityRanges.push([inst.x - width / 2, inst.x + width / 2]);
+      }
       // Labels must never collide: skip one that is too close to the last
       // label actually drawn (its tick is still drawn either way), mirroring
       // the circular ruler's own label-collision handling.
       lastLabelRight = -2e308;
-      for (o = 0, len1 = instances.length; o < len1; o++) {
-        inst = instances[o];
+      for (q = 0, len2 = instances.length; q < len2; q++) {
+        inst = instances[q];
         ctx.strokeStyle = inst.isHalf ? '#d00' : tickColor;
         ctx.lineWidth = inst.lineWidth;
         ctx.beginPath();
@@ -945,12 +987,26 @@
         label = formatTickLabel(inst.value, scale, inst.degValue);
         labelWidth = ctx.measureText(label).width;
         labelLeft = inst.x - labelWidth / 2;
-        if (labelLeft < lastLabelRight + 2) {
-          continue;
+        labelRight = inst.x + labelWidth / 2;
+        if (!inst.priority) {
+          collides = false;
+          for (r = 0, len3 = priorityRanges.length; r < len3; r++) {
+            pRange = priorityRanges[r];
+            if (labelLeft < pRange[1] + 2 && labelRight > pRange[0] - 2) {
+              collides = true;
+              break;
+            }
+          }
+          if (collides) {
+            continue;
+          }
+          if (labelLeft < lastLabelRight + 2) {
+            continue;
+          }
         }
         ctx.fillStyle = tickColor;
         ctx.fillText(label, inst.x, baseline + tickDir * (inst.tickLen + 2));
-        lastLabelRight = inst.x + labelWidth / 2;
+        lastLabelRight = labelRight;
       }
       // Scale letter badge: fixed on screen near the left edge, independent of
       // rotation (mirrors the circular ruler's screen-fixed scale label).

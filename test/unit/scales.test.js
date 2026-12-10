@@ -159,6 +159,29 @@ describe('Scale', () => {
       const ticks = s.generateTicks(3)
       expect(ticks.length).toBeGreaterThan(0)
     })
+
+    it('adds the max boundary as a priority level-1 tick when it does not wrap onto the min', () => {
+      for (const unit of ['deg', 'rad']) {
+        const S = trigScales(unit).find(s => s.label === 'S')
+        const maxTick = S.generateTicks(3).find(t => t.priority)
+        expect(maxTick, `S (${unit})`).toBeDefined()
+        expect(maxTick.level).toBe(1)
+        expect(maxTick.value).toBeCloseTo(unit === 'rad' ? Math.PI / 2 : 90, 9)
+        if (unit === 'rad') expect(maxTick.degValue).toBeCloseTo(90, 9)
+      }
+      const T = trigScales('deg').find(s => s.label === 'T')
+      const t45 = T.generateTicks(3).find(t => Math.abs(t.value - 45) < 1e-9)
+      expect(t45).toMatchObject({ level: 1, priority: true })
+    })
+
+    it('keeps D/C/A/B/K unchanged: no extra max tick when it wraps onto the min angle', () => {
+      for (const label of ['D', 'C', 'A', 'B', 'K']) {
+        const s = BUILTIN_SCALES.find(x => x.label === label)
+        const ticks = s.generateTicks(3)
+        expect(ticks.some(t => t.priority), label).toBe(false)
+        expect(ticks.some(t => Math.abs(t.value - s.range[1]) < 1e-9), label).toBe(false)
+      }
+    })
   })
 
   describe('toJSON', () => {

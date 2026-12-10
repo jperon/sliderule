@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest'
 import { loadDistScripts } from './loadDist.js'
-import { makeStubCanvas, makeStubWindow } from './stubs.js'
+import { makeStubCanvas, makeStubContext, makeStubWindow } from './stubs.js'
 
 function setup(windowOpts) {
   const win = makeStubWindow(windowOpts)
@@ -232,6 +232,41 @@ describe('trig tick labels', () => {
     const config = [{ inner: null, outer: S, rotatable: false, rotation: 0 }]
     const ruler = new sandbox.FlatRuler(makeStubCanvas(), config)
     expect(() => ruler.render()).not.toThrow()
+  })
+
+  it('never hides a priority label behind a neighbouring one', () => {
+    const labels = []
+    const ctx = makeStubContext()
+    ctx.fillText = (text) => labels.push(text)
+    const canvas = { ...makeStubCanvas(), getContext: () => ctx }
+    const s = new sandbox.Scale({
+      label: 'X', formula: 'Math.log10(x)', range: [1, 10],
+      ticks: [
+        { value: 1.1, level: 1, priority: true },
+        { value: 1.1001, level: 1, priority: true },
+      ],
+    })
+    const ruler = new sandbox.CircularRuler(canvas, [{ inner: null, outer: s, rotatable: false, rotation: 0 }])
+    labels.length = 0 // the constructor already rendered once
+    ruler.render()
+    // Both label as '1' but sit ~0.01° apart: a non-priority label would be dropped.
+    expect(labels.filter(l => l === '1')).toHaveLength(2)
+  })
+
+  it('always draws a priority label, dropping the ordinary label it collides with', () => {
+    for (const Ruler of [sandbox.CircularRuler, sandbox.FlatRuler]) {
+      const labels = []
+      const ctx = makeStubContext()
+      ctx.fillText = (text) => labels.push(text)
+      const canvas = { ...makeStubCanvas(), getContext: () => ctx }
+      const S = sandbox.trigScales('rad').find(s => s.label === 'S')
+      const config = [{ inner: null, outer: S, rotatable: false, rotation: 0 }]
+      const ruler = new Ruler(canvas, config)
+      ruler.render()
+      // 90° (= π/2) sits ~2° from 80° (= 4π/9): only the priority one survives.
+      expect(labels, Ruler.name).toContain('π/2')
+      expect(labels, Ruler.name).not.toContain('4π/9')
+    }
   })
 })
 

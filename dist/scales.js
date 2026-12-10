@@ -167,7 +167,7 @@
     }
 
     _logTicks(min, max, minAngle = 1.5) {
-      var a1, a2, base, d, endDec, i, j, k, l, l2Count, l2Positions, l2val, l3Count, l3val, m, nextVal, o, p, q, ref, ref1, ref2, ref3, ref4, seg, segAngle, segEnd, segStart, startDec, subAngle, ticks, val;
+      var a1, a2, aMax, aMin, base, d, diff, endDec, i, j, k, l, l2Count, l2Positions, l2val, l3Count, l3val, m, nextVal, o, p, q, ref, ref1, ref2, ref3, ref4, seg, segAngle, segEnd, segStart, startDec, subAngle, ticks, val;
       // Support reversed ranges (e.g. sqrt scale where values decrease as angle increases)
       if (min > max) {
         [min, max] = [max, min];
@@ -237,6 +237,27 @@
               }
             }
           }
+        }
+      }
+      // The max boundary closes the range: include it unless it wraps onto the
+      // min boundary (D/A/K: 10/100/1000 land on the same angle as 1) or is
+      // already a tick. Flagged priority so its label is never filtered out
+      // (e.g. 90° on S, 45° on T).
+      aMax = this.valueToAngle(max);
+      aMin = this.valueToAngle(min);
+      if ((aMax != null) && (aMin != null) && !ticks.some(function(t) {
+        return Math.abs(t.value - max) < 1e-9;
+      })) {
+        diff = Math.abs(aMax - aMin) % 360;
+        if (diff > 180) {
+          diff = 360 - diff;
+        }
+        if (diff > 0.01) {
+          ticks.push({
+            value: max,
+            level: 1,
+            priority: true
+          });
         }
       }
       ticks.sort(function(a, b) {
