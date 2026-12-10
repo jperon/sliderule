@@ -361,7 +361,8 @@ class @CircularRuler
           diff = Math.abs(angle - lastLabelAngle) % 360
           if diff > 180 then diff = 360 - diff
           showLabel = diff >= minLabelAngle
-        lastLabelAngle = angle
+        if showLabel
+          lastLabelAngle = angle
 
       ctx.strokeStyle = if isHalf then '#d00' else tickColor
       ctx.lineWidth = lineWidth
