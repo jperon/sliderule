@@ -31,14 +31,44 @@ linkedIndices = (config, index) ->
   return [index] unless group?
   (i for ring, i in config when ring.group is group)
 
-formatTickLabel = (value, scale) ->
+gcd = (a, b) ->
+  a = Math.abs(a)
+  b = Math.abs(b)
+  while b isnt 0
+    [a, b] = [b, a % b]
+  a
+
+# Reduced fraction of π for a degree value: d/180 = k/n, shown as "π/n",
+# "kπ/n", or "π" when k = n = 1.
+formatPiFraction = (degValue) ->
+  d = degValue
+  p = 0
+  while p < 3 and Math.abs(d - Math.round(d)) > 1e-9
+    d *= 10
+    p += 1
+  k = Math.round(d)
+  return '0' if k is 0
+  n = 180 * Math.pow(10, p)
+  g = gcd(k, n)
+  k = k / g
+  n = n / g
+  if k is n
+    'π'
+  else if k is 1
+    "π/#{n}"
+  else
+    "#{k}π/#{n}"
+
+formatTickLabel = (value, scale, degValue) ->
   if scale.formula.indexOf('sin') >= 0 or scale.formula.indexOf('tan') >= 0
-    if value < 1
-      value.toFixed(2) + '°'
+    if scale.angleUnit is 'rad' and degValue?
+      formatPiFraction(degValue)
+    else if value < 1
+      value.toFixed(2)
     else if value < 10
-      value.toFixed(1) + '°'
+      value.toFixed(1)
     else
-      Math.round(value).toString() + '°'
+      Math.round(value).toString()
   else if scale.formula.indexOf('log10') >= 0 or scale.formula.indexOf('log(') >= 0
     # Log scales: integers without trailing zeros
     if value >= 1
@@ -350,7 +380,7 @@ class @CircularRuler
         ctx.font = 'bold ' + fontSize + 'px sans-serif'
         ctx.textAlign = 'left'
         ctx.textBaseline = 'middle'
-        label = @_formatTickLabel(tick.value, scale)
+        label = @_formatTickLabel(tick.value, scale, tick.degValue)
         ctx.fillText(label, 0, 0)
         ctx.restore()
 
@@ -373,7 +403,7 @@ class @CircularRuler
     ctx.fillText(scale.label, 0, 0)
     ctx.restore()
 
-  _formatTickLabel: (value, scale) -> formatTickLabel(value, scale)
+  _formatTickLabel: (value, scale, degValue) -> formatTickLabel(value, scale, degValue)
 
   _drawCursor: ->
     ctx = @ctx
@@ -685,7 +715,7 @@ class @FlatRuler
       for k in [-1..repeats]
         x = phase + k * @bandWidth + @marginPx
         continue if x < -maxTickLen or x > @width + maxTickLen
-        instances.push {x, tickLen, lineWidth, isHalf, showLabel, value: tick.value}
+        instances.push {x, tickLen, lineWidth, isHalf, showLabel, value: tick.value, degValue: tick.degValue}
 
     instances.sort (a, b) -> a.x - b.x
 
@@ -705,7 +735,7 @@ class @FlatRuler
       ctx.lineTo(inst.x, baseline + tickDir * inst.tickLen)
       ctx.stroke()
       continue unless inst.showLabel
-      label = formatTickLabel(inst.value, scale)
+      label = formatTickLabel(inst.value, scale, inst.degValue)
       labelWidth = ctx.measureText(label).width
       labelLeft = inst.x - labelWidth / 2
       continue if labelLeft < lastLabelRight + 2

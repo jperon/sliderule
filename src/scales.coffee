@@ -10,6 +10,7 @@ class @Scale
     @side    = opts.side    or 'outer'
     @ticks   = opts.ticks   or 'auto'
     @builtin = opts.builtin or false
+    @angleUnit = opts.angleUnit or null
     @error   = null
     @fn      = null
     @compile()
@@ -77,7 +78,23 @@ class @Scale
   # Generate tick marks; minAngle (degrees) filters ticks too close together
   generateTicks: (minAngle = 1.5) ->
     return @ticks if Array.isArray(@ticks)
-    @autoTicks(minAngle)
+    unless @angleUnit is 'rad'
+      return @autoTicks(minAngle)
+    # Radian trig scales: generate the ticks on the equivalent degree scale
+    # (same formula and range expressed in degrees) so the angular positions
+    # are identical, then convert each value to radians while keeping the
+    # degree value for the π-fraction labels.
+    degFormula = @formula.replace(/\bx\b/g, '(x * Math.PI / 180)')
+    degScale = new Scale
+      label: @label
+      formula: degFormula
+      range: [@range[0] * 180 / Math.PI, @range[1] * 180 / Math.PI]
+      decades: @decades
+    ticks = degScale.generateTicks(minAngle)
+    for tick in ticks
+      tick.degValue = tick.value
+      tick.value = tick.value * Math.PI / 180
+    ticks
 
   autoTicks: (minAngle = 1.5) ->
     [min, max] = @range
@@ -193,6 +210,48 @@ class @Scale
       builtin: @builtin
     }
 
+# Trigonometric scales S, T and ST for an angle unit ('deg', 'grad' or
+# 'rad'). Values are expressed in that unit; the formula converts them to
+# radians. Ranges are the degree ranges converted to the unit.
+@trigScales = (unit) ->
+  unit = 'deg' unless unit in ['deg', 'grad', 'rad']
+  rangeFactor = switch unit
+    when 'grad' then 10 / 9
+    when 'rad' then Math.PI / 180
+    else 1
+  toRad = switch unit
+    when 'grad' then 'x * Math.PI / 200'
+    when 'rad' then 'x'
+    else 'x * Math.PI / 180'
+  scales = [
+    new Scale
+      label: 'S'
+      formula: "Math.log10(Math.sin(#{toRad}))"
+      range: [5.7 * rangeFactor, 90 * rangeFactor]
+      decades: 1
+      color: '#888'
+      side: 'outer'
+      builtin: true
+    new Scale
+      label: 'T'
+      formula: "Math.log10(Math.tan(#{toRad}))"
+      range: [5.7 * rangeFactor, 45 * rangeFactor]
+      decades: 1
+      color: '#888'
+      side: 'inner'
+      builtin: true
+    new Scale
+      label: 'ST'
+      formula: "Math.log10(Math.sin(#{toRad}))"
+      range: [0.57 * rangeFactor, 5.7 * rangeFactor]
+      decades: 1
+      color: '#888'
+      side: 'inner'
+      builtin: true
+  ]
+  s.angleUnit = unit for s in scales
+  scales
+
 # Built-in scale definitions
 @BUILTIN_SCALES = [
   new Scale
@@ -237,30 +296,7 @@ class @Scale
     color: '#666'
     side: 'outer'
     builtin: true
-  new Scale
-    label: 'S'
-    formula: 'Math.log10(Math.sin(x * Math.PI / 180))'
-    range: [5.7, 90]
-    decades: 1
-    color: '#888'
-    side: 'outer'
-    builtin: true
-  new Scale
-    label: 'T'
-    formula: 'Math.log10(Math.tan(x * Math.PI / 180))'
-    range: [5.7, 45]
-    decades: 1
-    color: '#888'
-    side: 'inner'
-    builtin: true
-  new Scale
-    label: 'ST'
-    formula: 'Math.log10(Math.sin(x * Math.PI / 180))'
-    range: [0.57, 5.7]
-    decades: 1
-    color: '#888'
-    side: 'inner'
-    builtin: true
+  trigScales('deg')...
   new Scale
     label: 'sqrt'
     formula: 'Math.log10(Math.sqrt(1 - .01 * x * x))'
