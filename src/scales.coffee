@@ -158,6 +158,16 @@ class @Scale
               l3val = segStart + (segEnd - segStart) * k / l3Count
               if l3val >= min and l3val < max
                 ticks.push {value: l3val, level: 3}
+    # The max boundary closes the range: include it unless it wraps onto the
+    # min boundary (D/A/K: 10/100/1000 land on the same angle as 1) or is
+    # already a tick. Flagged priority so its label is never filtered out
+    # (e.g. 90° on S, 45° on T).
+    aMax = @valueToAngle(max)
+    aMin = @valueToAngle(min)
+    if aMax? and aMin? and not ticks.some((t) -> Math.abs(t.value - max) < 1e-9)
+      diff = Math.abs(aMax - aMin) % 360
+      diff = 360 - diff if diff > 180
+      ticks.push {value: max, level: 1, priority: true} if diff > 0.01
     ticks.sort (a, b) -> a.value - b.value
     ticks
 
