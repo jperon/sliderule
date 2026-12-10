@@ -260,6 +260,13 @@ class @CircularRuler
     approxLabelR = tickRadius + tickDir * (maxTickLen + labelGap)
     minLabelAngle = (labelFontSize * 2 / approxLabelR) * 180 / Math.PI
     lastLabelAngle = null
+    # Priority labels (e.g. the S scale's π/2 endpoint) are always drawn;
+    # ordinary labels that would collide with one are dropped instead.
+    priorityAngles = []
+    for tick in ticks when tick.priority
+      angle = scale.valueToAngle(tick.value)
+      continue unless angle?
+      priorityAngles.push(angle)
     # The scale letter is drawn at the numeral radius, past the index tick;
     # reserve that angular slot so no numeral overlaps it. The offset is set
     # so the reserved slot's near edge clears the index tick (angle 0) by a
@@ -340,6 +347,13 @@ class @CircularRuler
         fontSize = 0
         showLabel = false
 
+      if showLabel and not tick.priority
+        for pAngle in priorityAngles
+          diff = Math.abs(angle - pAngle) % 360
+          diff = 360 - diff if diff > 180
+          if diff < minLabelAngle
+            showLabel = false
+            break
       if showLabel
         if lastLabelAngle?
           diff = Math.abs(angle - lastLabelAngle) % 360
@@ -715,13 +729,21 @@ class @FlatRuler
       for k in [-1..repeats]
         x = phase + k * @bandWidth + @marginPx
         continue if x < -maxTickLen or x > @width + maxTickLen
-        instances.push {x, tickLen, lineWidth, isHalf, showLabel, value: tick.value, degValue: tick.degValue}
+        instances.push {x, tickLen, lineWidth, isHalf, showLabel, priority: tick.priority, value: tick.value, degValue: tick.degValue}
 
     instances.sort (a, b) -> a.x - b.x
 
     ctx.font = 'bold ' + fontSize + 'px sans-serif'
     ctx.textAlign = 'center'
     ctx.textBaseline = if isOuter then 'top' else 'bottom'
+
+    # Priority labels (e.g. the S scale's π/2 endpoint) are always drawn;
+    # ordinary labels that would collide with one are dropped instead.
+    # Their ticks are still drawn either way.
+    priorityRanges = []
+    for inst in instances when inst.priority and inst.showLabel
+      width = ctx.measureText(formatTickLabel(inst.value, scale, inst.degValue)).width
+      priorityRanges.push [inst.x - width / 2, inst.x + width / 2]
 
     # Labels must never collide: skip one that is too close to the last
     # label actually drawn (its tick is still drawn either way), mirroring
@@ -738,10 +760,18 @@ class @FlatRuler
       label = formatTickLabel(inst.value, scale, inst.degValue)
       labelWidth = ctx.measureText(label).width
       labelLeft = inst.x - labelWidth / 2
-      continue if labelLeft < lastLabelRight + 2
+      labelRight = inst.x + labelWidth / 2
+      unless inst.priority
+        collides = false
+        for pRange in priorityRanges
+          if labelLeft < pRange[1] + 2 and labelRight > pRange[0] - 2
+            collides = true
+            break
+        continue if collides
+        continue if labelLeft < lastLabelRight + 2
       ctx.fillStyle = tickColor
       ctx.fillText(label, inst.x, baseline + tickDir * (inst.tickLen + 2))
-      lastLabelRight = inst.x + labelWidth / 2
+      lastLabelRight = labelRight
 
     # Scale letter badge: fixed on screen near the left edge, independent of
     # rotation (mirrors the circular ruler's screen-fixed scale label).
