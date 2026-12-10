@@ -355,12 +355,13 @@ class @CircularRuler
             showLabel = false
             break
       if showLabel
-        if lastLabelAngle?
+        # Priority labels are never hidden by a neighbour; they still
+        # become the reference the following labels must avoid.
+        if lastLabelAngle? and not tick.priority
           diff = Math.abs(angle - lastLabelAngle) % 360
           if diff > 180 then diff = 360 - diff
           showLabel = diff >= minLabelAngle
-        if showLabel
-          lastLabelAngle = angle
+        lastLabelAngle = angle
 
       ctx.strokeStyle = if isHalf then '#d00' else tickColor
       ctx.lineWidth = lineWidth
