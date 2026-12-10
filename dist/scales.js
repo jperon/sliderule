@@ -338,18 +338,20 @@
 
   };
 
-  // Trigonometric scales S, T and ST for an angle unit ('deg', 'grad' or
-  // 'rad'). Values are expressed in that unit; the formula converts them to
+  // Trigonometric scales S, T and ST for an angle unit ('deg', 'grad', 'mil'
+  // or 'rad'). Values are expressed in that unit; the formula converts them to
   // radians. Ranges are the degree ranges converted to the unit.
   this.trigScales = function(unit) {
     var l, len, rangeFactor, s, scales, toRad;
-    if (unit !== 'deg' && unit !== 'grad' && unit !== 'rad') {
+    if (unit !== 'deg' && unit !== 'grad' && unit !== 'mil' && unit !== 'rad') {
       unit = 'deg';
     }
     rangeFactor = (function() {
       switch (unit) {
         case 'grad':
           return 10 / 9;
+        case 'mil':
+          return 160 / 9; // 6400 mils per turn: 6400 / 360
         case 'rad':
           return Math.PI / 180;
         default:
@@ -360,6 +362,8 @@
       switch (unit) {
         case 'grad':
           return 'x * Math.PI / 200';
+        case 'mil':
+          return 'x * Math.PI / 3200'; // 1 mil = 2π / 6400 rad
         case 'rad':
           return 'x';
         default:

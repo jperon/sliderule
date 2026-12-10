@@ -142,7 +142,7 @@
     // repoint every ring that referenced the old instances.
     _applyAngleUnit(unit) {
       var byLabel, existing, i, k, l, len, len1, len2, m, old, ref, ref1, ref2, replacement, ring, s;
-      if (unit !== 'deg' && unit !== 'grad' && unit !== 'rad') {
+      if (unit !== 'deg' && unit !== 'grad' && unit !== 'mil' && unit !== 'rad') {
         unit = 'deg';
       }
       existing = (function() {
