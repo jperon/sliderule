@@ -225,7 +225,7 @@ describe('trigScales', () => {
   })
 
   it('tags S/T/ST with the unit, decades = 1 and builtin = true', () => {
-    for (const unit of ['deg', 'grad', 'rad']) {
+    for (const unit of ['deg', 'grad', 'mil', 'rad']) {
       const scales = trigScales(unit)
       expect(scales.map(s => s.label)).toEqual(['S', 'T', 'ST'])
       for (const s of scales) {
@@ -241,6 +241,29 @@ describe('trigScales', () => {
     const S = trigScales('rad').find(s => s.label === 'S')
     expect(S.range[0]).toBeCloseTo(5.7 * Math.PI / 180, 12)
     expect(S.range[1]).toBeCloseTo(Math.PI / 2, 12)
+  })
+
+  it('converts mil ranges from degrees (S: 5.7..90 → 101.33..1600, T max = 800)', () => {
+    const S = trigScales('mil').find(s => s.label === 'S')
+    const T = trigScales('mil').find(s => s.label === 'T')
+    expect(S.range[0]).toBeCloseTo(5.7 * 160 / 9, 9)
+    expect(S.range[1]).toBeCloseTo(1600, 9)
+    expect(T.range[1]).toBeCloseTo(800, 9)
+  })
+
+  it('keeps the 1600 mil S boundary as a priority level-1 tick', () => {
+    const S = trigScales('mil').find(s => s.label === 'S')
+    const t1600 = S.generateTicks(3).find(t => Math.abs(t.value - 1600) < 1e-9)
+    expect(t1600).toMatchObject({ level: 1, priority: true })
+  })
+
+  it('aligns S(1600 mil) with S(90°) and near D(1)', () => {
+    const D = BUILTIN_SCALES.find(s => s.label === 'D')
+    const sMil = trigScales('mil').find(s => s.label === 'S')
+    const sDeg = trigScales('deg').find(s => s.label === 'S')
+    const aMil = sMil.valueToAngle(1600)
+    expect(aMil).toBeCloseTo(sDeg.valueToAngle(90), 6)
+    expect(Math.abs(aMil - D.valueToAngle(1))).toBeLessThan(2)
   })
 
   it('generates radian ticks that keep the degree value', () => {

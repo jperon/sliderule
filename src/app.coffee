@@ -104,7 +104,7 @@ class @App
   # Swap the built-in S/T/ST scales for the given unit's versions and
   # repoint every ring that referenced the old instances.
   _applyAngleUnit: (unit) ->
-    unit = 'deg' unless unit in ['deg', 'grad', 'rad']
+    unit = 'deg' unless unit in ['deg', 'grad', 'mil', 'rad']
     existing = (s for s in @allScales when s.label in ['S', 'T', 'ST'])
     return if existing.length is 3 and existing.every((s) -> s.angleUnit is unit)
     byLabel = {}

@@ -220,17 +220,19 @@ class @Scale
       builtin: @builtin
     }
 
-# Trigonometric scales S, T and ST for an angle unit ('deg', 'grad' or
-# 'rad'). Values are expressed in that unit; the formula converts them to
+# Trigonometric scales S, T and ST for an angle unit ('deg', 'grad', 'mil'
+# or 'rad'). Values are expressed in that unit; the formula converts them to
 # radians. Ranges are the degree ranges converted to the unit.
 @trigScales = (unit) ->
-  unit = 'deg' unless unit in ['deg', 'grad', 'rad']
+  unit = 'deg' unless unit in ['deg', 'grad', 'mil', 'rad']
   rangeFactor = switch unit
     when 'grad' then 10 / 9
+    when 'mil' then 160 / 9   # 6400 mils per turn: 6400 / 360
     when 'rad' then Math.PI / 180
     else 1
   toRad = switch unit
     when 'grad' then 'x * Math.PI / 200'
+    when 'mil' then 'x * Math.PI / 3200'   # 1 mil = 2π / 6400 rad
     when 'rad' then 'x'
     else 'x * Math.PI / 180'
   scales = [
