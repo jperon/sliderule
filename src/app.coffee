@@ -1,6 +1,7 @@
 # app.coffee — Entry point, UI controls, circle config, custom scale editor
 
 STORAGE_KEY = 'slide-rule-settings'
+PRESET_KEY = 'slide-rule-presets'
 
 # D/C and A/B are conventionally paired across the inner/outer (circular) —
 # equivalently top/bottom-facing (flat) — divide: D and A face outward, C
@@ -54,13 +55,19 @@ class @App
     catch e
       console.warn('Failed to load settings:', e)
       return
+    @_applySnapshot(data)
 
-    # Restore custom scales
+  # Apply a saved snapshot (persisted settings or a named preset). Shared by
+  # startup restoration and preset loading so both paths behave identically.
+  _applySnapshot: (data) ->
+    return unless data?
+
+    # Restore custom scales (replace the current custom set)
     if data.customScales
+      @allScales = (s for s in @allScales when s.builtin)
       for def in data.customScales
         scale = new Scale(def)
-        unless scale.error
-          @allScales.push(scale)
+        @allScales.push(scale) unless scale.error
 
     # Restore ring config
     if data.rings
@@ -77,29 +84,66 @@ class @App
           group: ring.group or null
       @config = newConfig if newConfig.length > 0
 
-    # Restore minTickAngle
-    if data.minTickAngle?
-      @minTickAngle = data.minTickAngle
+    # Keep the scalar settings on the app too: _setupUI applies them on startup.
+    @minTickAngle = data.minTickAngle if data.minTickAngle?
+    @offCenter = data.offCenter if data.offCenter?
+    @globalRotation = data.globalRotation if data.globalRotation?
+    @darkMode = data.darkMode if data.darkMode?
+    # Angle unit swaps the built-in S/T/ST scales
+    @_applyAngleUnit(data.angleUnit) if data.angleUnit?
 
-    # Restore offCenter
-    if data.offCenter?
-      @offCenter = data.offCenter
+    # Flat/circular mode swaps the whole renderer, exactly like the toggle.
+    flatChanged = data.flatMode? and (data.flatMode or false) isnt (@flatMode or false)
+    @flatMode = data.flatMode if data.flatMode?
 
-    # Restore globalRotation
-    if data.globalRotation?
-      @globalRotation = data.globalRotation
+    # Before the ruler exists (startup), the constructor finishes the job.
+    return unless @ruler?
 
-    # Restore darkMode
-    if data.darkMode?
-      @darkMode = data.darkMode
+    if flatChanged
+      oldRuler = @ruler
+      RulerClass = if @flatMode then FlatRuler else CircularRuler
+      @ruler = new RulerClass(@canvas, @config)
+      @ruler.cursorAngle = oldRuler.cursorAngle
+      @ruler.globalRotation = oldRuler.globalRotation
+      @ruler.darkMode = oldRuler.darkMode
+      @ruler.minTickAngle = oldRuler.minTickAngle
+      @ruler.precise = oldRuler.precise
+      @ruler.offCenter = oldRuler.offCenter if oldRuler.offCenter?
+      @_attachRuler(@ruler)
+    else
+      @ruler.config = @config
 
-    # Restore flatMode
-    if data.flatMode?
-      @flatMode = data.flatMode
+    @ruler.minTickAngle = @minTickAngle if @minTickAngle?
+    @ruler.offCenter = @offCenter if @offCenter?
+    @ruler.globalRotation = @globalRotation if @globalRotation?
+    @ruler.darkMode = @darkMode if @darkMode?
 
-    # Restore angle unit (swaps the built-in S/T/ST scales)
-    if data.angleUnit?
-      @_applyAngleUnit(data.angleUnit)
+    @ruler.resize()
+    @_renderPanel()
+    @_updateReadout()
+    @_syncControls()
+
+  # Mirror app state onto the panel controls that _renderPanel does not
+  # rebuild (angle unit select and display toggles).
+  _syncControls: ->
+    angleUnitSelect = document.getElementById('angle-unit')
+    angleUnitSelect.value = @angleUnit or 'deg' if angleUnitSelect
+
+    flatModeInput = document.getElementById('flat-mode')
+    flatModeInput.classList.toggle('active', @flatMode or false) if flatModeInput
+
+    darkModeInput = document.getElementById('dark-mode')
+    if darkModeInput
+      darkModeInput.classList.toggle('active', @ruler.darkMode)
+      document.body.classList.toggle('dark', @ruler.darkMode)
+
+    offCenterInput = document.getElementById('off-center')
+    offCenterInput.classList.toggle('active', @ruler.offCenter) if offCenterInput
+
+    minAngleInput = document.getElementById('min-tick-angle')
+    if minAngleInput
+      minAngleInput.value = @ruler.minTickAngle
+      document.getElementById('min-tick-angle-val').textContent = @ruler.minTickAngle
 
   # Swap the built-in S/T/ST scales for the given unit's versions and
   # repoint every ring that referenced the old instances.
@@ -138,25 +182,68 @@ class @App
     @_updateReadout()
     @_saveState()
 
+  # Current state as a plain, JSON-serialisable object.
+  _snapshot: ->
+    rings: @config.map (ring) ->
+      inner: if ring.inner then ring.inner.label else null
+      outer: if ring.outer then ring.outer.label else null
+      rotatable: ring.rotatable
+      rotation: ring.rotation
+      group: ring.group or null
+    customScales: (s.toJSON() for s in @allScales when not s.builtin)
+    minTickAngle: @ruler.minTickAngle or 3
+    offCenter: @ruler.offCenter or false
+    globalRotation: @ruler.globalRotation or 0
+    darkMode: @ruler.darkMode or false
+    flatMode: @flatMode or false
+    angleUnit: @angleUnit or 'deg'
+
   _saveState: ->
     try
-      data =
-        rings: @config.map (ring) ->
-          inner: if ring.inner then ring.inner.label else null
-          outer: if ring.outer then ring.outer.label else null
-          rotatable: ring.rotatable
-          rotation: ring.rotation
-          group: ring.group or null
-        customScales: (s.toJSON() for s in @allScales when not s.builtin)
-        minTickAngle: @ruler.minTickAngle or 3
-        offCenter: @ruler.offCenter or false
-        globalRotation: @ruler.globalRotation or 0
-        darkMode: @ruler.darkMode or false
-        flatMode: @flatMode or false
-        angleUnit: @angleUnit or 'deg'
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(data))
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(@_snapshot()))
     catch e
       console.warn('Failed to save settings:', e)
+
+  # Named presets live under their own key as {name: snapshot}.
+  _readPresets: ->
+    try
+      raw = localStorage.getItem(PRESET_KEY)
+      return {} unless raw
+      data = JSON.parse(raw)
+      if data and typeof data is 'object' and not Array.isArray(data)
+        return data
+    catch e
+      console.warn('Failed to load presets:', e)
+    {}
+
+  _writePresets: (presets) ->
+    try
+      localStorage.setItem(PRESET_KEY, JSON.stringify(presets))
+    catch e
+      console.warn('Failed to save presets:', e)
+
+  _savePreset: (name) ->
+    name = (name or '').trim()
+    return if name is ''
+    presets = @_readPresets()
+    if presets[name]? and not confirm("Overwrite preset \"#{name}\"?")
+      return
+    presets[name] = @_snapshot()
+    @_writePresets(presets)
+    @_renderPresetList()
+
+  _loadPreset: (name) ->
+    presets = @_readPresets()
+    return unless presets[name]?
+    @_applySnapshot(presets[name])
+    @_saveState()
+
+  _deletePreset: (name) ->
+    return unless confirm("Delete preset \"#{name}\"?")
+    presets = @_readPresets()
+    delete presets[name]
+    @_writePresets(presets)
+    @_renderPresetList()
 
   _setupUI: ->
     # Toggle panel
@@ -258,6 +345,11 @@ class @App
     angleUnitSelect = document.getElementById('angle-unit')
     angleUnitSelect.value = @angleUnit or 'deg'
     angleUnitSelect.addEventListener('change', (e) => @_setAngleUnit(e.target.value))
+
+    # Named presets
+    presetNameInput = document.getElementById('preset-name')
+    savePresetBtn = document.getElementById('save-preset')
+    savePresetBtn.addEventListener('click', => @_savePreset(presetNameInput.value))
 
     # Export
     exportBtn = document.getElementById('export-scales')
@@ -441,6 +533,38 @@ class @App
   _renderPanel: ->
     @_renderRingList()
     @_renderScaleList()
+    @_renderPresetList()
+
+  _renderPresetList: ->
+    container = document.getElementById('preset-list')
+    return unless container
+    container.innerHTML = ''
+
+    presets = @_readPresets()
+    for name in Object.keys(presets).sort()
+      item = document.createElement('div')
+      item.className = 'preset-item'
+
+      nameSpan = document.createElement('span')
+      nameSpan.className = 'name'
+      nameSpan.textContent = name
+      item.appendChild(nameSpan)
+
+      loadBtn = document.createElement('button')
+      loadBtn.textContent = 'Load'
+      loadBtn.title = 'Load preset'
+      loadBtn.dataset.presetName = name
+      loadBtn.addEventListener('click', (e) => @_loadPreset(e.currentTarget.dataset.presetName))
+      item.appendChild(loadBtn)
+
+      delBtn = document.createElement('button')
+      delBtn.textContent = '✕'
+      delBtn.title = 'Delete preset'
+      delBtn.dataset.presetName = name
+      delBtn.addEventListener('click', (e) => @_deletePreset(e.currentTarget.dataset.presetName))
+      item.appendChild(delBtn)
+
+      container.appendChild(item)
 
   _renderRingList: ->
     container = document.getElementById('circle-list')
