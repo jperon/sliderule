@@ -460,6 +460,80 @@ canvas#ruler:active {
   color: #c33;
 }
 
+/* Presets */
+.preset-form {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.preset-form input[type="text"] {
+  flex: 1;
+  background: rgba(0, 0, 0, 0.03);
+  border: 1px solid #ddd;
+  border-radius: 4px;
+  color: #111;
+  padding: 6px 8px;
+  font-size: 13px;
+}
+
+.preset-form input:focus {
+  border-color: #4a6fa5;
+  outline: none;
+}
+
+#save-preset {
+  background: #4a6fa5;
+  border: none;
+  border-radius: 4px;
+  color: #fff;
+  padding: 6px 12px;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+#save-preset:hover {
+  background: #5a7fb5;
+}
+
+#preset-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.preset-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: rgba(0, 0, 0, 0.03);
+  border: 1px solid #ddd;
+  border-radius: 4px;
+  padding: 4px 8px;
+  font-size: 12px;
+}
+
+.preset-item .name {
+  font-weight: 600;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.preset-item button {
+  background: none;
+  border: none;
+  color: #999;
+  cursor: pointer;
+  font-size: 14px;
+  padding: 2px 4px;
+}
+
+.preset-item button:hover {
+  color: #111;
+}
+
 /* Import/Export */
 .io-buttons {
   display: flex;
@@ -568,6 +642,25 @@ body.dark .scale-item button {
 }
 
 body.dark .scale-item button:hover {
+  color: #eee;
+}
+
+body.dark .preset-form input[type="text"] {
+  background: rgba(255, 255, 255, 0.04);
+  border-color: #333;
+  color: #eee;
+}
+
+body.dark .preset-item {
+  background: rgba(255, 255, 255, 0.04);
+  border-color: #333;
+}
+
+body.dark .preset-item button {
+  color: #777;
+}
+
+body.dark .preset-item button:hover {
   color: #eee;
 }
 

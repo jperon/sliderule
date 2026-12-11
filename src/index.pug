@@ -52,6 +52,12 @@ html(lang="en")
               option(value="mil") Mils
               option(value="rad") Radians
         .panel-section
+          h3 Presets
+          .preset-form
+            input#preset-name(type="text" placeholder="Preset name")
+            button#save-preset(type="button") Save
+          #preset-list
+        .panel-section
           h3 Custom Scales
           #scale-editor
             .scale-form
@@ -70,6 +76,6 @@ html(lang="en")
             button#export-scales(type="button") Export JSON
             button#import-scales(type="button") Import JSON
           textarea#io-textarea(placeholder="Paste scale JSON here..." rows="4")
-    script(src="scales.js?v=62")
-    script(src="ruler.js?v=62")
-    script(src="app.js?v=62")
+    script(src="scales.js?v=63")
+    script(src="ruler.js?v=63")
+    script(src="app.js?v=63")
